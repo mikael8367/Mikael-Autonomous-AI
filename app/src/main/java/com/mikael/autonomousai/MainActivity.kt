@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.StatFs
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.text.InputType
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.view.animation.AlphaAnimation
@@ -67,6 +68,8 @@ class MainActivity : Activity() {
     private val downloadManager by lazy { getSystemService(DOWNLOAD_SERVICE) as DownloadManager }
     private val modelPreferences by lazy { getSharedPreferences("mikael_local_models", MODE_PRIVATE) }
     private val preferences by lazy { getSharedPreferences("mikael_chat_store", MODE_PRIVATE) }
+    private val settingsPreferences by lazy { getSharedPreferences("mikael_settings", MODE_PRIVATE) }
+    private val githubTokenStore by lazy { GitHubTokenStore(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -759,33 +762,161 @@ class MainActivity : Activity() {
         renderScreen()
     }
 
-    private fun buildSettingsScreen(): LinearLayout {
-        val root = pageRoot()
-        root.addView(pageHeader("Ajustes", "Configure como o Mikael AI deverá funcionar."),
-            matchWidth())
-        root.addView(infoCard(
-            "✦",
-            "Provedores de IA",
-            "Nenhum provedor conectado",
-            "A conexão com APIs ainda não foi implementada. Quando estiver disponível, você poderá inserir sua própria chave."
-        ), matchWidth())
-        val localModelsCard = infoCard(
-            "▣",
-            "Modelos locais",
-            "Instalar modelos GGUF",
-            "Baixe e gerencie modelos compactos para uso offline. A execução ainda depende da integração do motor local."
-        )
-        localModelsCard.isClickable = true
-        localModelsCard.setOnClickListener { selectedTab = 1; renderScreen() }
-        root.addView(localModelsCard, matchWidth())
-        root.addView(infoCard(
+    private fun buildSettingsScreen(): ScrollView {
+        val content = pageRoot()
+        content.addView(pageHeader("Configurações", "Contas, conexão com a Internet e segurança."), matchWidth())
+
+        content.addView(label("GITHUB", 11f, Color.rgb(190, 181, 255), true).apply {
+            setPadding(dp(2), dp(5), 0, dp(9))
+        }, matchWidth())
+        content.addView(infoCard(
             "⌘",
-            "Conta e GitHub",
-            "Conexões não configuradas",
-            "Nenhum token ou conta externa está conectado neste momento."
+            "Token de acesso pessoal",
+            if (githubTokenStore.hasToken()) "Token salvo com criptografia" else "GitHub ainda não conectado",
+            "Cole seu Personal Access Token (PAT). Ele será criptografado com uma chave do Android Keystore e não será exibido novamente."
         ), matchWidth())
-        return root
+
+        val tokenInput = EditText(this).apply {
+            hint = "ghp_... ou github_pat_..."
+            setHintTextColor(textSecondary)
+            setTextColor(textPrimary)
+            textSize = 13f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            singleLine = true
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = rounded(surfaceRaised, 13f, border)
+        }
+        content.addView(tokenInput, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+        ).apply { bottomMargin = dp(8) })
+
+        val saveToken = settingsAction("Salvar token com segurança", true) {
+            val token = tokenInput.text.toString().trim()
+            if (token.isBlank()) {
+                Toast.makeText(this, "Cole o token antes de salvar.", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    githubTokenStore.save(token)
+                    tokenInput.text?.clear()
+                    Toast.makeText(this, "Token criptografado e salvo neste aparelho.", Toast.LENGTH_LONG).show()
+                    renderScreen()
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Não foi possível proteger o token neste aparelho.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        content.addView(saveToken, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+        ).apply { bottomMargin = dp(8) })
+
+        val testToken = settingsAction("Testar conexão com GitHub", false) {
+            val token = try { githubTokenStore.read() } catch (_: Exception) { null }
+            if (token.isNullOrBlank()) {
+                Toast.makeText(this, "Salve um token primeiro.", Toast.LENGTH_SHORT).show()
+            } else {
+                testToken.isEnabled = false
+                testToken.text = "Testando conexão..."
+                Thread {
+                    val result = try {
+                        val account = GitHubApiClient.validateToken(token)
+                        Pair("Conectado como @${account.login}", true)
+                    } catch (error: Exception) {
+                        Pair(error.message ?: "Falha ao conectar ao GitHub.", false)
+                    }
+                    runOnUiThread {
+                        testToken.isEnabled = true
+                        testToken.text = "Testar conexão com GitHub"
+                        Toast.makeText(this, result.first, Toast.LENGTH_LONG).show()
+                    }
+                }.start()
+            }
+        }
+        content.addView(testToken, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+        ).apply { bottomMargin = dp(8) })
+
+        if (githubTokenStore.hasToken()) {
+            content.addView(settingsAction("Remover token salvo", false) {
+                AlertDialog.Builder(this)
+                    .setTitle("Remover token do aparelho?")
+                    .setMessage("O token criptografado será apagado. Isso não revoga o token no GitHub.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Remover") { _, _ ->
+                        githubTokenStore.clear()
+                        Toast.makeText(this, "Token removido deste aplicativo.", Toast.LENGTH_SHORT).show()
+                        renderScreen()
+                    }
+                    .show()
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+            ).apply { bottomMargin = dp(15) })
+        }
+
+        content.addView(label("INTERNET E PESQUISA", 11f, Color.rgb(190, 181, 255), true).apply {
+            setPadding(dp(2), dp(12), 0, dp(9))
+        }, matchWidth())
+        val internetEnabled = settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)
+        val internetCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(15), dp(15), dp(15))
+            background = rounded(surface, 18f, border)
+        }
+        internetCard.addView(label("Permitir acesso à Internet", 15f, textPrimary, true), matchWidth())
+        internetCard.addView(label(
+            "Quando ativado, os recursos de IA poderão usar a conexão Wi-Fi ou dados móveis deste celular para consultar serviços e pesquisar na web. O consumo de dados da operadora pode ocorrer.",
+            12f, textSecondary
+        ).apply { setPadding(0, dp(7), 0, dp(10)) }, matchWidth())
+        val internetToggle = settingsAction(
+            if (internetEnabled) "●  Internet permitida" else "○  Internet bloqueada",
+            internetEnabled
+        ) {
+            val next = !settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)
+            settingsPreferences.edit().putBoolean(KEY_INTERNET_ENABLED, next).apply()
+            renderScreen()
+        }
+        internetCard.addView(internetToggle, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+        ))
+        content.addView(internetCard, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(13) })
+
+        content.addView(infoCard(
+            "ⓘ",
+            "Estado da integração",
+            "Acesso básico preparado; agente ainda não conectado",
+            "O app já tem permissão Android para Internet e um cliente que valida o token no GitHub. Ainda falta conectar essas ferramentas ao agente de IA para ele pesquisar na web e operar repositórios. O token nunca deve ser compartilhado em conversas."
+        ), matchWidth())
+
+        val modelsCard = infoCard(
+            "▣", "Modelos locais", "Gerenciar modelos GGUF",
+            "Instale e remova modelos compactos para uso offline."
+        )
+        modelsCard.isClickable = true
+        modelsCard.setOnClickListener { selectedTab = 1; renderScreen() }
+        content.addView(modelsCard, matchWidth())
+
+        return ScrollView(this).apply {
+            setBackgroundColor(backgroundColor)
+            isFillViewport = true
+            addView(content, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
     }
+
+    private fun settingsAction(title: String, primary: Boolean, action: () -> Unit): TextView =
+        TextView(this).apply {
+            text = title
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(if (primary) Color.WHITE else textPrimary)
+            background = rounded(if (primary) accent else surfaceRaised, 13f, if (primary) null else border)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
 
     private fun buildPlaceholderScreen(
         title: String,
@@ -1016,6 +1147,7 @@ class MainActivity : Activity() {
         const val KEY_CURRENT_CONVERSATION = "current_conversation"
         const val KEY_SELECTED_MODEL_ID = "selected_local_model_id"
         const val KEY_SELECTED_MODEL_LABEL = "selected_local_model_label"
+        const val KEY_INTERNET_ENABLED = "internet_access_enabled"
         const val REQUEST_ATTACHMENT = 4102
         const val MAX_CONVERSATIONS = 30
         const val ROLE_USER = "user"
