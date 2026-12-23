@@ -111,7 +111,7 @@ internal class OnDeviceInferenceEngine(context: Context) {
         val elapsed = engine.loadModel(
             config = model.config(),
             systemPrompt = SYSTEM_PROMPT,
-            sampling = OndeSampling.mobile()
+            sampling = OndeSampling.default()
         )
         loaded = true
         activeModelId = model.id
