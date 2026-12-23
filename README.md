@@ -26,7 +26,7 @@ A aba **Modelos** permite baixar e gerenciar modelos GGUF escolhidos pelo usuár
 - Verificação de espaço livre antes de iniciar e confirmação antes de remover.
 - Seleção persistida do modelo preferido.
 
-**Motor de inferência:** o chat usa o SDK Android Kotlin **Onde Inference 1.3.5**, com runtime nativo para inferência local em CPU e modelos GGUF. O modelo inicial é Qwen 3 0.6B (aprox. 0,5 GB), adequado para começar em dispositivos com pouca RAM. O SDK suporta também Qwen 3 1.7B/4B/8B/14B/32B e Qwen 2.5 1.5B/3B. É necessário Android 8.0/API 26 ou superior.
+**Motor de inferência:** o chat usa o SDK Android Kotlin **Onde Inference 1.3.5**, com runtime nativo para inferência local em CPU e modelos GGUF. Além dos modelos predefinidos pelo SDK, o catálogo usa configurações GGUF personalizadas para incluir modelos compactos compatíveis com o motor. É necessário Android 8.0/API 26 ou superior.
 
 **Importante:** os dois arquivos GGUF oferecidos no catálogo antigo continuam preservados e baixáveis, mas ainda não são carregados diretamente pelo SDK Onde. O motor gerencia seu próprio modelo. O desempenho do modelo 0.6B em celulares com pouca RAM pode ser limitado, especialmente no Galaxy A12; ainda é necessário testar no aparelho.
 
@@ -44,7 +44,7 @@ Modelos incluídos:
 - Qwen 3 14B (~8,4 GB; 24 GB+).
 - Qwen 3 32B (~19,8 GB; 32 GB+).
 
-Apenas um modelo fica carregado na RAM por vez. Outros modelos baixados permanecem em cache até a desinstalação do aplicativo ou limpeza dos dados. Modelos acima da RAM estimada do aparelho exibem um aviso antes de permitir a tentativa de carregamento. Os arquivos GGUF antigos do catálogo manual permanecem preservados, mas ainda não são carregados pelo motor Onde.
+Os três modelos compactos são configurados diretamente como GGUF e ficam disponíveis no mesmo motor local. O modelo SmolLM2 é mais leve, mas tem foco maior em inglês; Qwen2.5 0.5B é a alternativa geral em português; Qwen2.5-Coder 0.5B é voltado a código. Modelos de 0.5B ou menos ainda podem gerar respostas simples e cometer erros em tarefas longas ou chamadas de ferramentas. Apenas um modelo fica carregado na RAM por vez. Outros modelos baixados permanecem em cache até a desinstalação do aplicativo ou limpeza dos dados. Modelos acima da RAM estimada do aparelho exibem um aviso antes de permitir a tentativa de carregamento. Os arquivos GGUF antigos do catálogo manual permanecem preservados, mas ainda não são carregados pelo motor Onde.
 
 ## Agente com ferramentas (GitHub e pesquisa web)
 
