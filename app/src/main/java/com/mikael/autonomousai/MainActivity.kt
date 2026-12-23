@@ -646,7 +646,7 @@ class MainActivity : Activity() {
             modelAction("Descarregar da memória", false) { stopLocalEngine() }
         } else {
             modelAction(
-                if (engineLoading) "Carregando..." else if (cached) "Carregar motor local" else "Baixar e ativar motor (~941 MB)",
+                if (engineLoading) "Carregando..." else if (cached) "Carregar motor local" else "Baixar e ativar motor (~0,5 GB)",
                 true
             ) { startLocalEngine() }
         }
@@ -675,8 +675,8 @@ class MainActivity : Activity() {
             return
         }
         val available = StatFs(filesDir.absolutePath).availableBytes
-        if (!cached && available < 1_250_000_000L) {
-            Toast.makeText(this, "O primeiro download precisa de cerca de 1,25 GB livres. Libere espaço e tente novamente.", Toast.LENGTH_LONG).show()
+        if (!cached && available < 900_000_000L) {
+            Toast.makeText(this, "O primeiro download precisa de cerca de 900 MB livres. Libere espaço e tente novamente.", Toast.LENGTH_LONG).show()
             return
         }
 
@@ -1059,7 +1059,7 @@ class MainActivity : Activity() {
             "ⓘ",
             "Estado da integração",
             "Motor local conectado; ferramentas online em andamento",
-            "O chat usa Onde Inference para gerar respostas localmente por CPU. O primeiro uso baixa o modelo Qwen 2.5 Coder 1.5B (cerca de 941 MB); depois ele fica em cache para uso offline. A integração de pesquisa web e comandos GitHub ao agente ainda é uma etapa separada."
+            "O chat usa Onde Inference para gerar respostas localmente por CPU. O primeiro uso baixa o modelo Qwen 3 0.6B (cerca de 0,5 GB); depois ele fica em cache para uso offline. A integração de pesquisa web e comandos GitHub ao agente ainda é uma etapa separada."
         ), matchWidth())
 
         val modelsCard = infoCard(
