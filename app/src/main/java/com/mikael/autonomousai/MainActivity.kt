@@ -27,6 +27,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -501,34 +502,45 @@ class MainActivity : Activity() {
             conversation.title = content.take(38).ifBlank { attachment ?: "Arquivo" }
         }
         conversation.updatedAt = System.currentTimeMillis()
+
         val assistantMessage = ChatMessage(
             ROLE_ASSISTANT,
-            if (cached || localEngine.isLoaded()) "Pensando..." else "Baixando e preparando o modelo local. Na primeira vez pode demorar..."
+            when {
+                content.isBlank() && attachment != null -> "Ainda não consigo ler o conteúdo dos anexos. Envie o texto diretamente na mensagem."
+                cached || localEngine.isLoaded() -> "Pensando..."
+                else -> "Baixando e preparando o modelo local. Na primeira vez pode demorar..."
+            }
         )
         conversation.messages.add(assistantMessage)
         selectedAttachmentName = null
         selectedAttachmentUri = null
         saveConversations()
+        aiRequestRunning = content.isNotBlank()
         renderScreen()
-        aiRequestRunning = true
+
+        if (content.isBlank()) return
 
         activityScope.launch {
             try {
                 val answer = withContext(Dispatchers.IO) {
-                    localEngine.chat(conversation.id, content.ifBlank { "O usuário selecionou um arquivo chamado $attachment, mas não enviou texto." })
+                    localEngine.chat(conversation.id, content)
                 }
                 modelLabel = "Onde local"
                 preferences.edit().putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
                 assistantMessage.text = if (attachment != null) {
-                    "$answer\n\nObservação: o arquivo '$attachment' foi anexado, mas a leitura de arquivos ainda não está ligada ao motor."
+                    "$answer\n\nObservação: o arquivo '$attachment' foi anexado, mas ainda não foi lido pelo motor."
                 } else answer
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 assistantMessage.text = "Não consegui gerar uma resposta local. ${error.message ?: "Verifique o espaço livre e tente novamente."}"
             } finally {
                 aiRequestRunning = false
                 conversation.updatedAt = System.currentTimeMillis()
-                saveConversations()
-                renderScreen()
+                if (!isFinishing && !isDestroyed) {
+                    saveConversations()
+                    renderScreen()
+                }
             }
         }
     }
@@ -676,11 +688,13 @@ class MainActivity : Activity() {
                 modelLabel = "Onde local"
                 preferences.edit().putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
                 Toast.makeText(this@MainActivity, "Motor local pronto. Carregamento concluído.", Toast.LENGTH_LONG).show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 Toast.makeText(this@MainActivity, "Falha ao iniciar o motor: ${error.message ?: "erro desconhecido"}", Toast.LENGTH_LONG).show()
             } finally {
                 engineLoading = false
-                renderScreen()
+                if (!isFinishing && !isDestroyed) renderScreen()
             }
         }
     }
@@ -696,11 +710,13 @@ class MainActivity : Activity() {
             try {
                 withContext(Dispatchers.IO) { localEngine.unload() }
                 Toast.makeText(this@MainActivity, "Motor descarregado da memória.", Toast.LENGTH_SHORT).show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 Toast.makeText(this@MainActivity, "Não foi possível descarregar: ${error.message ?: "erro"}", Toast.LENGTH_LONG).show()
             } finally {
                 engineLoading = false
-                renderScreen()
+                if (!isFinishing && !isDestroyed) renderScreen()
             }
         }
     }
