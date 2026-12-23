@@ -70,7 +70,8 @@ Ferramentas de escrita:
 - Criar branches a partir de uma branch existente.
 - Criar e mesclar pull requests (merge, squash ou rebase).
 - Criar issues e publicar comentários em issues/pull requests.
-- Criar ou atualizar arquivos e registrar commits.
+- Criar ou atualizar um arquivo por vez e registrar commits.
+- Criar ou atualizar até 10 arquivos em um único commit atômico (limite de 1,5 MB por lote), sem force push; útil para implementar recursos que envolvem vários arquivos.
 - Disparar workflows por `workflow_dispatch`, reexecutar e cancelar execuções do Actions.
 - Excluir arquivos e branches secundárias, sempre após confirmação; a branch padrão é protegida.
 - Todas as ações de escrita, merge, execução/cancelamento de workflows e exclusões exibem uma confirmação com os detalhes antes da chamada à API.
@@ -81,7 +82,9 @@ Prefira um fine-grained PAT limitado aos repositórios que a IA precisa acessar:
 - Metadata: read.
 - Contents: read para consultar arquivos; Contents: read and write para commits.
 - Issues: write para criar issues.
-- Actions: read para consultar execuções do Actions.
+- Actions: read para consultar execuções; Actions: write para disparar, reexecutar ou cancelar workflows.
+- Pull requests: write para criar e mesclar PRs.
+- Repository creation: permissão compatível com a criação de repositórios na conta (pode depender do tipo de token e das políticas da conta).
 - Workflows: write adicionalmente, caso queira alterar arquivos em `.github/workflows`.
 
 O token e a chave Exa são lidos somente pelos clientes de ferramenta e nunca são inseridos no prompt do modelo. Não cole segredos na conversa.
