@@ -9,15 +9,17 @@ Aplicativo Android em desenvolvimento para um agente de IA com suporte futuro a 
 ## Identidade visual
 
 - Logo vetorial do projeto: [assets/logo.svg](assets/logo.svg).
-- Ícone do aplicativo Android: `app/src/main/res/mipmap-anydpi/ic_launcher.xml`.
+- Ícone Android adaptativo (Android 8+) com fallback vetorial para versões anteriores.
 - Paleta: azul-marinho, ciano e violeta.
 
 ## Estado atual
 
 - Estrutura Android nativa em Kotlin.
 - Interface inicial com navegação inferior: Início, Tarefas, GitHub e Configurações.
+- Aba selecionada preservada durante recriações da Activity.
 - Compatibilidade mínima: Android 6.0 (API 23); inclui Android 12.
-- GitHub Actions compila o APK de depuração e publica como artefato.
+- Testes unitários para validar os limites de navegação.
+- GitHub Actions instala o Android SDK API 35, executa os testes, compila o APK de depuração e publica o artefato.
 
 ## Gerar e baixar o APK
 
@@ -28,13 +30,19 @@ Quando terminar:
 2. Na seção **Artifacts**, baixe **Mikael-Autonomous-AI-debug**.
 3. Extraia o ZIP para obter o arquivo app-debug.apk.
 
-O resultado atual é um APK de depuração, não uma versão assinada para distribuição.
+O resultado é um APK de depuração, não uma versão assinada para distribuição.
 
-## Compilação
+## Compilação local
 
-Requer JDK 17, Android SDK API 35 e Gradle 8.9. Com esses componentes instalados, execute:
+Requer JDK 17, Android SDK API 35, Build Tools 35.0.0 e Gradle 8.9:
 
     gradle :app:assembleDebug
+
+Para executar os testes unitários:
+
+    gradle :app:testDebugUnitTest
+
+O repositório ainda não inclui Gradle Wrapper; por isso, a compilação local requer Gradle instalado. O workflow do GitHub instala Gradle 8.9 automaticamente.
 
 ## Próximas etapas
 
