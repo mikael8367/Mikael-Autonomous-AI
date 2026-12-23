@@ -523,7 +523,7 @@ class MainActivity : Activity() {
         activityScope.launch {
             try {
                 val answer = withContext(Dispatchers.IO) {
-                    localEngine.chat(conversation.id, content, conversation.messages.dropLast(2).map { it.role to it.text })
+                    localEngine.chat(conversation.id, content, conversation.messages.dropLast(2).takeLast(12).map { it.role to it.text.takeLast(1500) })
                 }
                 modelLabel = "Onde local"
                 preferences.edit().putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
@@ -1260,6 +1260,12 @@ class MainActivity : Activity() {
                         text = message.optString("text", ""),
                         attachmentName = message.optString("attachmentName").takeIf { it.isNotBlank() && it != "null" }
                     ))
+                }
+                val lastMessage = conversation.messages.lastOrNull()
+                if (lastMessage?.role == ROLE_ASSISTANT &&
+                    (lastMessage.text == "Pensando..." ||
+                        lastMessage.text.startsWith("Baixando e preparando o modelo local"))) {
+                    conversation.messages.removeAt(conversation.messages.lastIndex)
                 }
                 conversations.add(conversation)
             }
