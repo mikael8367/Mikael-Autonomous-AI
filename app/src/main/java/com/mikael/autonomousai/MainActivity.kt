@@ -1,6 +1,7 @@
 package com.mikael.autonomousai
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.Intent
@@ -20,6 +21,7 @@ import android.view.animation.AlphaAnimation
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -32,6 +34,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -71,6 +75,7 @@ class MainActivity : Activity() {
     private var selectedAttachmentName: String? = null
     private var selectedAttachmentUri: Uri? = null
     private var modelLabel = "Qwen 3 0.6B"
+    private var selectedEngineModelId = EngineModelCatalog.defaultModel.id
     private val downloadManager by lazy { getSystemService(DOWNLOAD_SERVICE) as DownloadManager }
     private val modelPreferences by lazy { getSharedPreferences("mikael_local_models", MODE_PRIVATE) }
     private val preferences by lazy { getSharedPreferences("mikael_chat_store", MODE_PRIVATE) }
@@ -79,6 +84,9 @@ class MainActivity : Activity() {
     private val localEngine by lazy { LocalInferenceRuntime.get(applicationContext) }
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var engineLoading = false
+    private var engineLoadingModelId: String? = null
+    private var engineDownloadProgressView: ProgressBar? = null
+    private var engineDownloadStatusView: TextView? = null
     private var aiRequestRunning = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,7 +98,9 @@ class MainActivity : Activity() {
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
         window.decorView.systemUiVisibility = 0
-        modelLabel = "Qwen 3 0.6B"
+        selectedEngineModelId = settingsPreferences.getString(KEY_ENGINE_MODEL_ID, EngineModelCatalog.defaultModel.id)
+            ?: EngineModelCatalog.defaultModel.id
+        modelLabel = EngineModelCatalog.find(selectedEngineModelId)?.name ?: EngineModelCatalog.defaultModel.name
         loadConversations()
         currentConversationId = savedInstanceState?.getString(STATE_CONVERSATION_ID)
             ?: preferences.getString(KEY_CURRENT_CONVERSATION, null).orEmpty()
@@ -276,10 +286,12 @@ class MainActivity : Activity() {
         bar.addView(chip, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)
         ))
+        val selectedEngineModel = EngineModelCatalog.find(selectedEngineModelId) ?: EngineModelCatalog.defaultModel
+        val selectedCached = localEngine.isModelCached(selectedEngineModel)
         val statusText = when {
-            localEngine.isLoaded() -> "  •  Motor local pronto"
-            localEngine.isModelCached() -> "  •  Modelo local baixado"
-            else -> "  •  Motor local não iniciado"
+            localEngine.isLoaded() && localEngine.loadedModelId() == selectedEngineModel.id -> "  •  Modelo ativo"
+            selectedCached -> "  •  Modelo baixado"
+            else -> "  •  Modelo não instalado"
         }
         val status = label(statusText, 10f, textSecondary)
         bar.addView(status, LinearLayout.LayoutParams(
@@ -585,27 +597,37 @@ class MainActivity : Activity() {
 
 
     private fun buildModelsScreen(): ScrollView {
+        engineDownloadProgressView = null
+        engineDownloadStatusView = null
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(22), dp(18), dp(24))
         }
-        content.addView(pageHeader("Motor e modelos", "Ative a IA local para conversar sem enviar prompts à nuvem."), matchWidth())
-        content.addView(buildInferenceEngineCard(), matchWidth())
+        val deviceRam = deviceRamGb()
+        content.addView(pageHeader("Modelos de IA", "Escolha, baixe e carregue modelos que o motor local suporta."), matchWidth())
+        content.addView(infoCard(
+            "CPU",
+            "Seu aparelho",
+            "RAM total detectada: cerca de $deviceRam GB",
+            "A RAM recomendada é uma estimativa do aparelho inteiro, não a memória livre do aplicativo. O Android e outros apps também consomem RAM. No Galaxy A12, comece pelo Qwen 3 0.6B."
+        ), matchWidth())
+        EngineModelCatalog.models.forEach { model ->
+            content.addView(buildInferenceEngineCard(model), matchWidth())
+        }
         content.addView(label(
-            "OUTROS ARQUIVOS GGUF",
+            "TAMANHOS E RAM SÃO ESTIMATIVAS. O download inclui arquivos auxiliares de tokenizer e configuração, por isso pode variar. Apenas um modelo fica carregado na RAM por vez; os modelos já baixados ficam no cache do aplicativo.",
+            10f, textSecondary
+        ).apply { setPadding(dp(3), dp(8), dp(3), dp(12)) }, matchWidth())
+
+        content.addView(label(
+            "DOWNLOADS GGUF ANTIGOS (AINDA NÃO CARREGÁVEIS PELO MOTOR)",
             11f, Color.rgb(190, 181, 255), true
         ).apply { setPadding(dp(2), dp(13), 0, dp(8)) }, matchWidth())
-        content.addView(infoCard(
-            "ⓘ",
-            "Sobre os downloads antigos",
-            "Arquivos preservados",
-            "Os dois GGUF abaixo continuam disponíveis para download e remoção, mas o SDK Onde gerencia seu próprio modelo/cache. Esses arquivos baixados manualmente ainda não são carregados pelo motor."
-        ), matchWidth())
         LocalModelCatalog.models.forEach { model ->
             content.addView(buildLocalModelCard(model), matchWidth())
         }
         content.addView(label(
-            "Os downloads manuais ficam na pasta privada do app. O motor Onde guarda o próprio modelo em cache interno. Desinstalar o app remove esses dados.",
+            "Os modelos do motor Onde e os downloads antigos ficam no armazenamento privado. Desinstalar o app remove os arquivos e o cache.",
             10f, textSecondary
         ).apply { setPadding(dp(3), dp(5), dp(3), dp(8)) }, matchWidth())
         return ScrollView(this).apply {
@@ -618,80 +640,184 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun buildInferenceEngineCard(): LinearLayout {
+    private fun buildInferenceEngineCard(model: EngineModel): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = rounded(surface, 19f, border)
+            setPadding(dp(15), dp(15), dp(15), dp(15))
+            background = rounded(surface, 18f, border)
         }
-        card.addView(label("✦  Onde Inference • motor local", 16f, textPrimary, true), matchWidth())
+        val cached = localEngine.isModelCached(model)
+        val downloaded = localEngine.downloadedModelBytes(model).coerceAtMost(model.downloadBytes)
+        val percent = if (cached) 100 else
+            ((downloaded * 100L) / model.downloadBytes.coerceAtLeast(1L)).toInt().coerceIn(0, 99)
+        val loaded = localEngine.isLoaded() && localEngine.loadedModelId() == model.id
+
         card.addView(label(
-            "Modelo leve: Qwen 3 0.6B Instruct • aproximadamente 0,5 GB. Inferência no próprio aparelho por CPU; após o primeiro download, pode funcionar offline.",
-            12f, textSecondary
-        ).apply { setPadding(0, dp(8), 0, dp(10)) }, matchWidth())
+            if (model.recommendedForGalaxyA12) "✦  ${model.name}  •  Recomendado para A12" else model.name,
+            16f, textPrimary, true
+        ), matchWidth())
+        card.addView(label(model.description, 12f, textSecondary).apply {
+            setPadding(0, dp(6), 0, dp(9))
+        }, matchWidth())
+        card.addView(label("Download: ${model.displaySize}   •   RAM recomendada: ${model.recommendedRamGb} GB+", 12f, Color.rgb(190, 181, 255), true), matchWidth())
+        card.addView(label(
+            "Arquivo: ${formatBytes(downloaded)} / ${model.displaySize}  •  ${percent}%",
+            10f, textSecondary
+        ).apply { setPadding(0, dp(8), 0, dp(4)) }, matchWidth())
 
-        val cached = localEngine.isModelCached()
-        val state = when {
-            engineLoading -> "Preparando o motor e carregando o modelo..."
-            localEngine.isLoaded() -> "Motor ativo e pronto para conversar"
-            cached -> "Modelo em cache; pode ser carregado sem baixar novamente"
-            else -> "Ainda não instalado • precisa de Internet na primeira execução"
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            this.progress = percent
+            isIndeterminate = engineLoadingModelId == model.id && downloaded == 0L
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(surfaceSoft)
         }
-        card.addView(label(state, 11f, if (localEngine.isLoaded()) success else Color.rgb(190, 181, 255), true)
-            .apply { setPadding(0, 0, 0, dp(10)) }, matchWidth())
-
-        val action = if (localEngine.isLoaded()) {
-            modelAction("Descarregar da memória", false) { stopLocalEngine() }
+        card.addView(progress, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(7)
+        ))
+        if (engineLoadingModelId == model.id) {
+            engineDownloadProgressView = progress
+            engineDownloadStatusView = label(
+                if (cached) "Modelo baixado • carregando na RAM..." else "Preparando download...",
+                10f, textSecondary
+            ).apply { setPadding(0, dp(5), 0, dp(3)) }
+            card.addView(engineDownloadStatusView, matchWidth())
         } else {
-            modelAction(
-                if (engineLoading) "Carregando..." else if (cached) "Carregar motor local" else "Baixar e ativar motor (~0,5 GB)",
+            val status = when {
+                loaded -> "Ativo na memória"
+                cached -> "Baixado e guardado no aparelho"
+                downloaded > 0L -> "Download parcial guardado • pode retomar"
+                else -> model.deviceNote
+            }
+            card.addView(label(status, 10f, if (loaded || cached) success else textSecondary)
+                .apply { setPadding(0, dp(5), 0, dp(3)) }, matchWidth())
+        }
+
+        val action = when {
+            engineLoading -> modelAction(
+                if (engineLoadingModelId == model.id) "Baixando / carregando..." else "Aguarde o outro modelo",
+                false
+            ) { }
+            loaded -> modelAction("Descarregar da memória", false) { stopLocalEngine() }
+            else -> modelAction(
+                when {
+                    cached -> "Carregar modelo"
+                    downloaded > 0L -> "Continuar download e carregar"
+                    localEngine.isLoaded() -> "Baixar e trocar modelo"
+                    else -> "Baixar e carregar"
+                },
                 true
-            ) { startLocalEngine() }
+            ) { startLocalEngine(model) }
         }
         action.isEnabled = !engineLoading
         card.addView(action, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
-        ))
-        card.addView(label(
-            "Atenção: O modelo 0.6B foi escolhido para reduzir o uso de RAM. No Galaxy A12 o desempenho pode ser lento e o Android pode encerrar o app se faltar RAM. Comece com poucos aplicativos abertos.",
-            10f, textSecondary
-        ).apply { setPadding(0, dp(10), 0, 0) }, matchWidth())
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+        ).apply { topMargin = dp(10) })
+
         return card.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
+            ).apply { bottomMargin = dp(11) }
         }
     }
 
-    private fun startLocalEngine() {
-        if (engineLoading || localEngine.isLoaded()) return
-        val cached = localEngine.isModelCached()
+    private fun deviceRamGb(): Int {
+        return try {
+            val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+            val info = ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(info)
+            ((info.totalMem / (1024.0 * 1024.0 * 1024.0)) + 0.5).toInt().coerceAtLeast(1)
+        } catch (_: Exception) {
+            4
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        return if (bytes >= 1_000_000_000L) {
+            String.format(java.util.Locale.US, "%.2f GB", bytes / 1_000_000_000.0)
+        } else {
+            String.format(java.util.Locale.US, "%.0f MB", bytes / 1_000_000.0)
+        }
+    }
+
+    private fun startLocalEngine(model: EngineModel) {
+        if (engineLoading || aiRequestRunning) return
+        val cached = localEngine.isModelCached(model)
         val internetAllowed = settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)
         if (!cached && !internetAllowed) {
-            Toast.makeText(this, "Ative o acesso à Internet em Configurações para baixar o modelo inicial.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Ative a Internet em Configurações para baixar este modelo.", Toast.LENGTH_LONG).show()
             return
         }
         val available = StatFs(filesDir.absolutePath).availableBytes
-        if (!cached && available < 900_000_000L) {
-            Toast.makeText(this, "O primeiro download precisa de cerca de 900 MB livres. Libere espaço e tente novamente.", Toast.LENGTH_LONG).show()
+        if (!cached && available < model.minimumFreeBytes) {
+            Toast.makeText(
+                this,
+                "Este modelo precisa de pelo menos ${formatBytes(model.minimumFreeBytes)} livres. Espaço atual: ${formatBytes(available)}.",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
 
+        val deviceRam = deviceRamGb()
+        if (deviceRam < model.recommendedRamGb) {
+            AlertDialog.Builder(this)
+                .setTitle("Modelo pesado para este aparelho")
+                .setMessage(
+                    "Este modelo recomenda pelo menos ${model.recommendedRamGb} GB de RAM. O aparelho tem aproximadamente $deviceRam GB no total, e o Android também precisa de memória. Pode ficar muito lento ou fechar por falta de RAM. Deseja tentar mesmo assim?"
+                )
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Tentar mesmo assim") { _, _ -> beginLocalModelLoad(model) }
+                .show()
+        } else {
+            beginLocalModelLoad(model)
+        }
+    }
+
+    private fun beginLocalModelLoad(model: EngineModel) {
+        if (engineLoading || aiRequestRunning) return
+        selectedEngineModelId = model.id
+        modelLabel = model.name
+        settingsPreferences.edit()
+            .putString(KEY_ENGINE_MODEL_ID, model.id)
+            .apply()
         engineLoading = true
+        engineLoadingModelId = model.id
         renderScreen()
+
         activityScope.launch {
+            val progressMonitor = launch {
+                while (isActive) {
+                    val bytes = withContext(Dispatchers.IO) {
+                        localEngine.downloadedModelBytes(model).coerceAtMost(model.downloadBytes)
+                    }
+                    val isCached = withContext(Dispatchers.IO) { localEngine.isModelCached(model) }
+                    val progress = if (isCached) 100 else
+                        ((bytes * 100L) / model.downloadBytes.coerceAtLeast(1L)).toInt().coerceIn(0, 99)
+                    engineDownloadProgressView?.let { view ->
+                        view.progress = progress
+                        view.isIndeterminate = false
+                    }
+                    engineDownloadStatusView?.text = when {
+                        isCached -> "Download concluído • carregando modelo na RAM..."
+                        bytes > 0L -> "Baixando pesos: ${formatBytes(bytes)} / ${model.displaySize} • $progress%"
+                        else -> "Conectando ao Hugging Face e iniciando download..."
+                    }
+                    delay(900)
+                }
+            }
+
             try {
-                withContext(Dispatchers.IO) { localEngine.prepare() }
-                modelLabel = "Onde local"
-                preferences.edit().putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
-                Toast.makeText(this@MainActivity, "Motor local pronto. Carregamento concluído.", Toast.LENGTH_LONG).show()
+                withContext(Dispatchers.IO) { localEngine.prepare(model.id) }
+                Toast.makeText(this@MainActivity, "${model.name} carregado e pronto para conversar.", Toast.LENGTH_LONG).show()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                Toast.makeText(this@MainActivity, "Falha ao iniciar o motor: ${error.message ?: "erro desconhecido"}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "Falha ao baixar/carregar ${model.name}: ${error.message ?: "erro desconhecido"}", Toast.LENGTH_LONG).show()
             } finally {
+                progressMonitor.cancel()
                 engineLoading = false
+                engineLoadingModelId = null
                 if (!isFinishing && !isDestroyed) renderScreen()
             }
         }
