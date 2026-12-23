@@ -14,6 +14,20 @@ Aplicativo Android em desenvolvimento para um agente de IA com suporte futuro a 
 - Navegação inferior: Conversar, Tarefas, GitHub e Ajustes.
 - Tema escuro com identidade visual própria.
 
+
+## Instalação de modelos locais
+
+A aba **Modelos** permite baixar e gerenciar modelos GGUF escolhidos pelo usuário:
+
+- SmolLM2 360M Instruct Q4_K_M (aprox. 271 MB).
+- Qwen2.5 0.5B Instruct Q4_K_M (aprox. 398 MB).
+- Download pelo Android DownloadManager, com notificação e possibilidade de cancelar.
+- Arquivos guardados na pasta privada externa do aplicativo; sem pedir acesso amplo aos arquivos.
+- Verificação de espaço livre antes de iniciar e confirmação antes de remover.
+- Seleção persistida do modelo preferido.
+
+**Limitação importante:** esta etapa instala e organiza os arquivos GGUF. Ela ainda não integra o motor nativo llama.cpp, portanto selecionar um modelo não significa que o chat já executa inferência offline. A integração do motor será uma etapa separada. Os tamanhos são aproximados e podem variar conforme o arquivo servido pelo repositório.
+
 ## Estado atual
 
 - Estrutura Android nativa em Kotlin.
