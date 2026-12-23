@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -55,3 +55,19 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish APK to GitHub Release
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-apk]')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-debug
+          name: Mikael Autonomous AI — APK Debug
+          body: |
+            APK de depuração do Mikael Autonomous AI.
+            
+            Testes unitários e build executados pelo GitHub Actions.
+            Observação: esta versão ainda não foi validada em um aparelho físico.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: true
