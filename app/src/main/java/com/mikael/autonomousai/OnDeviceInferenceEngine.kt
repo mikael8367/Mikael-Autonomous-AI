@@ -26,7 +26,9 @@ internal class OnDeviceInferenceEngine(context: Context) {
     fun isModelCached(): Boolean {
         return try {
             val root = engine.modelCacheDir
-            root.exists() && root.walkTopDown().any { it.isFile && it.length() >= MIN_MODEL_FILE_BYTES }
+            root.exists() && root.walkTopDown()
+                .filter { it.isFile }
+                .sumOf { it.length() } >= MIN_MODEL_CACHE_BYTES
         } catch (_: Exception) {
             false
         }
@@ -71,7 +73,7 @@ internal class OnDeviceInferenceEngine(context: Context) {
     }
 
     private companion object {
-        const val MIN_MODEL_FILE_BYTES = 700_000_000L
+        const val MIN_MODEL_CACHE_BYTES = 850_000_000L
         const val SYSTEM_PROMPT =
             "Você é Mikael AI, um assistente útil e cuidadoso, com foco em programação Android, Kotlin, Java e desenvolvimento de software. Responda em português brasileiro, seja claro e não invente informações. Quando não souber, diga que não sabe."
     }
