@@ -68,6 +68,16 @@ internal class AgentToolClient(
     fun executeApprovedWrite(call: AgentToolCall): String = when (call.name) {
         "github_write_file" -> writeFile(call.arguments)
         "github_create_issue" -> createIssue(call.arguments)
+        "github_create_repository" -> createRepository(call.arguments)
+        "github_create_branch" -> createBranch(call.arguments)
+        "github_create_pull_request" -> createPullRequest(call.arguments)
+        "github_merge_pull_request" -> mergePullRequest(call.arguments)
+        "github_comment_issue" -> commentIssue(call.arguments)
+        "github_dispatch_workflow" -> dispatchWorkflow(call.arguments)
+        "github_rerun_workflow" -> rerunWorkflow(call.arguments)
+        "github_cancel_workflow" -> cancelWorkflow(call.arguments)
+        "github_delete_file" -> deleteFile(call.arguments)
+        "github_delete_branch" -> deleteBranch(call.arguments)
         else -> throw IllegalArgumentException("Ação de escrita não reconhecida.")
     }
 
@@ -89,6 +99,16 @@ internal class AgentToolClient(
                 val body = call.arguments.optString("body")
                 "Repositório: $owner/$repo\nNova issue: $title\n\n${body.take(1200)}"
             }
+            "github_create_repository" -> "Criar repositório na conta conectada:\nNome: ${required(call.arguments, "name")}\nDescrição: ${call.arguments.optString("description")}\nPrivado: ${call.arguments.optBoolean("private", false)}"
+            "github_create_branch" -> "Criar branch em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}:\nNome: ${required(call.arguments, "branch")}\nBase: ${required(call.arguments, "from_branch")}"
+            "github_create_pull_request" -> "Abrir pull request em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}:\nTítulo: ${required(call.arguments, "title")}\nOrigem: ${required(call.arguments, "head")} → destino: ${required(call.arguments, "base")}\nDescrição: ${call.arguments.optString("body").take(1000)}"
+            "github_merge_pull_request" -> "Mesclar PR #${required(call.arguments, "pull_number")} em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}. Método: ${call.arguments.optString("merge_method", "squash")}. Esta ação integra alterações à branch de destino."
+            "github_comment_issue" -> "Comentar na issue/PR #${required(call.arguments, "issue_number")} em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}:\n${required(call.arguments, "body").take(1400)}"
+            "github_dispatch_workflow" -> "Disparar workflow ${required(call.arguments, "workflow_id")} em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")} na branch ${required(call.arguments, "ref")}. Inputs: ${call.arguments.optJSONObject("inputs") ?: JSONObject()}"
+            "github_rerun_workflow" -> "Reexecutar execução Actions #${required(call.arguments, "run_id")} em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}."
+            "github_cancel_workflow" -> "Cancelar execução Actions #${required(call.arguments, "run_id")} em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}."
+            "github_delete_file" -> "EXCLUIR arquivo ${required(call.arguments, "path")} de ${required(call.arguments, "owner")}/${required(call.arguments, "repo")} na branch ${required(call.arguments, "branch")}. Esta operação remove conteúdo do GitHub."
+            "github_delete_branch" -> "EXCLUIR branch ${required(call.arguments, "branch")} de ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}. Verifique se não contém trabalho não integrado."
             else -> "Ação não permitida."
         }
     }
@@ -366,6 +386,98 @@ internal class AgentToolClient(
             body = payload
         )
         return "Issue criada após aprovação: ${result.optString("html_url")}"
+    }
+
+    private fun createRepository(args: JSONObject): String {
+        val name = required(args, "name")
+        require(name.matches(Regex("[A-Za-z0-9._-]{1,100}"))) { "Nome de repositório inválido." }
+        val body = JSONObject().put("name", name)
+            .put("description", args.optString("description").take(350))
+            .put("private", args.optBoolean("private", false))
+            .put("auto_init", true)
+        val result = requestJson("https://api.github.com/user/repos", "POST", token = githubToken(), body = body)
+        return "Repositório criado: ${result.optString("full_name")} ${result.optString("html_url")}"
+    }
+
+    private fun createBranch(args: JSONObject): String {
+        val owner = required(args, "owner"); val repo = required(args, "repo")
+        val branch = required(args, "branch"); val base = required(args, "from_branch")
+        require(branch.length <= 240 && !branch.startsWith("/") && !branch.contains("..")) { "Nome de branch inválido." }
+        val baseRef = githubRequest("/repos/${segment(owner)}/${segment(repo)}/git/ref/heads/${segment(base)}") as JSONObject
+        val sha = baseRef.optJSONObject("object")?.optString("sha").orEmpty()
+        require(sha.matches(Regex("[0-9a-fA-F]{40}"))) { "SHA da branch base inválido." }
+        val payload = JSONObject().put("ref", "refs/heads/$branch").put("sha", sha)
+        val result = requestJson("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/git/refs", "POST", token = githubToken(), body = payload)
+        return "Branch criada: ${result.optString("ref")}"
+    }
+
+    private fun createPullRequest(args: JSONObject): String {
+        val owner=required(args,"owner"); val repo=required(args,"repo")
+        val payload=JSONObject().put("title",required(args,"title").take(250))
+            .put("head",required(args,"head")).put("base",required(args,"base"))
+            .put("body",args.optString("body").take(6000))
+            .put("draft",args.optBoolean("draft",false))
+        val result=requestJson("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/pulls","POST",token=githubToken(),body=payload)
+        return "Pull request criado: #${result.optInt("number")} ${result.optString("html_url")}"
+    }
+
+    private fun mergePullRequest(args: JSONObject): String {
+        val owner=required(args,"owner"); val repo=required(args,"repo")
+        val number=required(args,"pull_number"); require(number.matches(Regex("[0-9]{1,10}"))) { "Número de PR inválido." }
+        val method=args.optString("merge_method","squash")
+        require(method in setOf("merge","squash","rebase")) { "Método de merge inválido." }
+        val payload=JSONObject().put("merge_method",method)
+        val result=requestJson("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/pulls/$number/merge","PUT",token=githubToken(),body=payload)
+        return "Resultado do merge do PR #$number: merged=${result.optBoolean("merged")} ${result.optString("message")}"
+    }
+
+    private fun commentIssue(args: JSONObject): String {
+        val owner=required(args,"owner"); val repo=required(args,"repo")
+        val number=required(args,"issue_number"); require(number.matches(Regex("[0-9]{1,10}"))) { "Número de issue/PR inválido." }
+        val payload=JSONObject().put("body",required(args,"body").take(6000))
+        val result=requestJson("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/issues/$number/comments","POST",token=githubToken(),body=payload)
+        return "Comentário publicado: ${result.optString("html_url")}"
+    }
+
+    private fun dispatchWorkflow(args: JSONObject): String {
+        val owner=required(args,"owner"); val repo=required(args,"repo")
+        val workflow=required(args,"workflow_id"); val ref=required(args,"ref")
+        require(workflow.matches(Regex("[A-Za-z0-9._-]{1,120}"))) { "Identificador de workflow inválido." }
+        val payload=JSONObject().put("ref",ref).put("inputs",args.optJSONObject("inputs") ?: JSONObject())
+        requestRaw("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/actions/workflows/${segment(workflow)}/dispatches","POST",githubToken(),body=payload).also {
+            if(it.status !in 200..299) throw githubError(it.status,it.body)
+        }
+        return "Workflow disparado em $ref. Consulte GitHub Actions para acompanhar."
+    }
+
+    private fun rerunWorkflow(args: JSONObject): String = workflowAction(args,"rerun")
+    private fun cancelWorkflow(args: JSONObject): String = workflowAction(args,"cancel")
+    private fun workflowAction(args: JSONObject, action: String): String {
+        val owner=required(args,"owner"); val repo=required(args,"repo"); val run=required(args,"run_id")
+        require(run.matches(Regex("[0-9]{1,20}"))) { "ID de execução inválido." }
+        val response=requestRaw("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/actions/runs/$run/$action","POST",githubToken())
+        if(response.status !in 200..299) throw githubError(response.status,response.body)
+        return "Ação '$action' solicitada para a execução $run."
+    }
+
+    private fun deleteFile(args: JSONObject): String {
+        val owner=required(args,"owner"); val repo=required(args,"repo")
+        val path=validatePath(required(args,"path")); val branch=required(args,"branch")
+        val url="https://api.github.com/repos/${segment(owner)}/${segment(repo)}/contents/${path.split("/").joinToString("/") { segment(it) }}"
+        val current=githubRequest("/repos/${segment(owner)}/${segment(repo)}/contents/${path.split("/").joinToString("/") { segment(it) }}?ref=${URLEncoder.encode(branch,"UTF-8")}") as JSONObject
+        val sha=current.optString("sha")
+        require(sha.matches(Regex("[0-9a-fA-F]{40}"))) { "SHA do arquivo inválido." }
+        val payload=JSONObject().put("message",required(args,"message").take(180)).put("sha",sha).put("branch",branch)
+        val response=requestJson(url,"DELETE",token=githubToken(),body=payload)
+        return "Arquivo removido após confirmação: ${response.optJSONObject("commit")?.optString("sha").orEmpty()}"
+    }
+
+    private fun deleteBranch(args: JSONObject): String {
+        val owner=required(args,"owner"); val repo=required(args,"repo"); val branch=required(args,"branch")
+        require(branch != "main" && branch != "master") { "Exclusão da branch principal bloqueada por segurança." }
+        val response=requestRaw("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/git/refs/heads/${segment(branch)}","DELETE",githubToken())
+        if(response.status !in 200..299) throw githubError(response.status,response.body)
+        return "Branch $branch removida após confirmação."
     }
 
     private data class RawResponse(val status: Int, val body: String)
