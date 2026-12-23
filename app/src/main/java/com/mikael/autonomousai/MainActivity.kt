@@ -951,7 +951,7 @@ class MainActivity : Activity() {
             setTextColor(textPrimary)
             textSize = 13f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            singleLine = true
+            setSingleLine(true)
             setPadding(dp(13), dp(12), dp(13), dp(12))
             background = rounded(surfaceRaised, 13f, border)
         }
