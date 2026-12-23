@@ -1,6 +1,7 @@
 package com.mikael.autonomousai
 
 import android.content.Context
+import android.system.Os
 import com.ondeinference.onde.OndeInference
 import com.ondeinference.onde.OndeMessage
 import com.ondeinference.onde.OndeSampling
@@ -13,7 +14,8 @@ import java.io.File
  * Hugging Face cache and loaded one at a time into RAM.
  */
 internal class OnDeviceInferenceEngine(context: Context) {
-    private val engine = OndeInference(context.applicationContext)
+    // Configure Hugging Face paths before creating the native engine.
+    private val engine = createConfiguredEngine(context.applicationContext)
     private val mutex = Mutex()
 
     @Volatile
@@ -197,6 +199,33 @@ internal class OnDeviceInferenceEngine(context: Context) {
     }
 
     private companion object {
+        fun createConfiguredEngine(context: Context): OndeInference {
+            val dataDir = context.filesDir
+            val modelsDir = File(dataDir, "models")
+            val hubDir = File(modelsDir, "hub")
+            val tmpDir = File(dataDir, "tmp")
+
+            listOf(modelsDir, hubDir, tmpDir).forEach { directory ->
+                if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory) {
+                    throw IllegalStateException(
+                        "Não foi possível criar o diretório do motor local: ${directory.absolutePath}"
+                    )
+                }
+                if (!directory.isDirectory || !directory.canWrite()) {
+                    throw IllegalStateException(
+                        "Diretório do motor local indisponível para escrita: ${directory.absolutePath}"
+                    )
+                }
+            }
+
+            Os.setenv("HF_HOME", modelsDir.absolutePath, true)
+            Os.setenv("HF_HUB_CACHE", hubDir.absolutePath, true)
+            Os.setenv("HUGGINGFACE_HUB_CACHE", hubDir.absolutePath, true)
+            Os.setenv("TMPDIR", tmpDir.absolutePath, true)
+
+            return OndeInference(context, dataDir)
+        }
+
         val SYSTEM_PROMPT =
             "Você é Mikael AI, um agente de programação Android, Kotlin, Java e GitHub. Responda em português brasileiro, seja claro e nunca invente resultados." +
                 System.lineSeparator() + System.lineSeparator() +
