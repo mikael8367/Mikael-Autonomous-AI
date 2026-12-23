@@ -474,7 +474,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(42), dp(42)))
         outer.addView(composer, matchWidth())
         outer.addView(label(
-            "Ferramentas ativas: pesquisa web e GitHub. Alterações no GitHub pedem sua aprovação.",
+            "Ferramentas integradas: pesquisa web (Exa) e GitHub. Configure as chaves em Ajustes; escritas pedem aprovação.",
             10f, textSecondary
         ).apply {
             gravity = Gravity.CENTER
@@ -1204,7 +1204,7 @@ class MainActivity : Activity() {
             "⌘",
             "Token de acesso pessoal",
             if (githubTokenStore.hasToken()) "Token salvo com criptografia" else "GitHub ainda não conectado",
-            "Cole seu Personal Access Token (PAT). Ele será criptografado com uma chave do Android Keystore. Para ler arquivos, use Contents: read; para gravar, Contents: read and write. Issues: write é necessário para criar issues. Para alterar arquivos em .github/workflows, o GitHub também exige Workflows: write."
+            "Cole seu Personal Access Token (PAT). Ele será criptografado com uma chave do Android Keystore. Use Metadata: read; Contents: read para leitura e Contents: read and write para commits; Issues: write para criar issues; Actions: read para consultar execuções. Alterar .github/workflows também exige Workflows: write."
         ), matchWidth())
 
         val tokenInput = EditText(this).apply {
