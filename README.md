@@ -51,7 +51,7 @@ Os três modelos compactos são configurados diretamente como GGUF e ficam dispo
 O chat local agora tem um protocolo de ferramentas com uma lista permitida de ações. O modelo pode solicitar uma ferramenta; o aplicativo valida os argumentos e executa a operação fora do contexto do modelo.
 
 ### Pesquisa na web
-- Usa a API Exa Search para retornar páginas, trechos e URLs.
+- Usa a API Exa Search para retornar páginas, trechos e URLs; cada consulta é exibida para aprovação antes de ser enviada.
 - A chave Exa é inserida na aba Configurações e criptografada com Android Keystore.
 - A pesquisa só funciona com Internet ativada e uma chave válida.
 - A API pode consumir créditos e gerar custos depois dos créditos disponibilizados pela Exa. Confira o painel antes de habilitar qualquer plano pago.
@@ -71,7 +71,7 @@ Ferramentas de escrita:
 - Criar e mesclar pull requests (merge, squash ou rebase).
 - Criar issues e publicar comentários em issues/pull requests.
 - Criar ou atualizar um arquivo por vez e registrar commits.
-- Criar ou atualizar até 10 arquivos em um único commit atômico (limite de 1,5 MB por lote), sem force push; útil para implementar recursos que envolvem vários arquivos.
+- Criar ou atualizar até 10 arquivos em um único commit atômico, com revisão integral e limite de 128 KiB por arquivo, sem force push.
 - Disparar workflows por `workflow_dispatch`, reexecutar e cancelar execuções do Actions.
 - Excluir arquivos e branches secundárias, sempre após confirmação; a branch padrão é protegida.
 - Todas as ações de escrita, merge, execução/cancelamento de workflows e exclusões exibem uma confirmação com os detalhes antes da chamada à API.
@@ -94,7 +94,7 @@ O token e a chave Exa são lidos somente pelos clientes de ferramenta e nunca s�
 - Pesquisa web depende de uma chave Exa; o serviço pode ter limites e custos. GitHub depende de um PAT com permissões compatíveis.
 - O modelo local precisa emitir chamadas no protocolo do app; modelos pequenos podem falhar ao montar JSON válido.
 - O modelo local Qwen 3 0.6B precisa produzir uma chamada no formato JSON definido pelo aplicativo. Por ser um modelo pequeno, ele pode não seguir o protocolo corretamente em todas as solicitações; nesses casos, reformule a tarefa ou escolha um modelo local maior se o aparelho suportar.
-- O aplicativo grava um arquivo por chamada. Projetos com vários arquivos exigem várias confirmações.
+- Arquivos para gravação têm limite de 128 KiB cada e devem ser revisados antes da confirmação; o lote aceita até 10 arquivos.
 - O conteúdo de anexos ainda não é lido automaticamente pelo modelo.
 - Ainda não há execução de código arbitrário dentro do Android nem suporte a todas as operações administrativas do GitHub (por exemplo, excluir repositórios, alterar permissões, administrar colaboradores ou configurar secrets).
 
@@ -106,18 +106,18 @@ O token e a chave Exa são lidos somente pelos clientes de ferramenta e nunca s�
 - A seleção de arquivos mostra o nome do anexo, mas o conteúdo ainda não é transmitido a um modelo.
 - Compatibilidade mínima: Android 8.0 (API 26); inclui Android 12.
 - Testes unitários para validar os limites de navegação.
-- GitHub Actions instala o Android SDK API 35, executa os testes, compila o APK de depuração e publica o artefato.
+- O GitHub Actions executa testes unitários em pull requests e pushes para `main`.
+- APKs só são gerados após solicitação explícita: mensagem de commit com `[build-apk]` ou `[publish-apk]`, ou opção marcada na execução manual.
 
 ## Gerar e baixar o APK
 
-O workflow **Android APK** executa em cada push na branch main. Também pode ser iniciado manualmente em **Actions → Android APK → Run workflow**.
+O workflow **Android APK** executa testes em pull requests e pushes para `main`, mas esses eventos, por si só, não compilam APK. Para pedir um artefato sem publicar release, inclua `[build-apk]` na mensagem do commit enviado à `main`, ou inicie **Actions → Android APK → Run workflow** na `main` e marque `build_apk`.
 
-Quando terminar:
-1. Abra a execução mais recente.
-2. Na seção **Artifacts**, baixe **Mikael-Autonomous-AI-debug**.
-3. Extraia o ZIP para obter o arquivo app-debug.apk.
+Quando uma compilação solicitada terminar, abra a execução correspondente e baixe o artefato `Mikael-Autonomous-AI-debug-<commit>-run-<id>-attempt-<tentativa>` na seção **Artifacts**. O resultado é um APK Debug, não uma versão assinada para distribuição.
 
-O resultado é um APK de depuração, não uma versão assinada para distribuição.
+## Publicar uma release
+
+A publicação também exige solicitação explícita: use `[publish-apk]` na mensagem de commit enviada à `main`, ou marque `publish_apk` na execução manual do workflow. A publicação roda em um job separado, com permissão `contents: write`; testes e build têm somente leitura. Cada release recebe uma tag inédita derivada da versão, commit, ID da execução e tentativa. Se a tag ou release já existir, o job falha em vez de editar ou substituir qualquer release ou asset anterior. A publicação cria uma release como rascunho, envia e verifica o APK e só então a publica. Pull requests não recebem permissões de escrita nem segredos de publicação.
 
 ## Compilação local
 
