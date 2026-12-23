@@ -490,18 +490,29 @@ class MainActivity : Activity() {
         val attachment = selectedAttachmentName
         if (content.isEmpty() && attachment == null) return
         if (aiRequestRunning || engineLoading) {
-            Toast.makeText(this, "Aguarde a resposta atual terminar.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Aguarde a operação atual terminar.", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val cached = localEngine.isModelCached()
-        if (!localEngine.isLoaded() && !cached) {
+        val selectedModel = EngineModelCatalog.find(selectedEngineModelId) ?: EngineModelCatalog.defaultModel
+        val cached = localEngine.isModelCached(selectedModel)
+        val modelAlreadyLoaded = localEngine.isLoaded() && localEngine.loadedModelId() == selectedModel.id
+        val needsLoad = !modelAlreadyLoaded
+
+        if (needsLoad && !cached) {
             if (!settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)) {
-                Toast.makeText(this, "Ative a Internet em Configurações para baixar o modelo local na primeira execução.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Ative a Internet em Configurações para baixar este modelo.", Toast.LENGTH_LONG).show()
                 return
             }
-            if (StatFs(filesDir.absolutePath).availableBytes < 900_000_000L) {
-                Toast.makeText(this, "Libere pelo menos 900 MB de armazenamento para instalar o motor local.", Toast.LENGTH_LONG).show()
+            val requiredFree = (selectedModel.minimumFreeBytes -
+                localEngine.downloadedModelBytes(selectedModel)).coerceAtLeast(200_000_000L)
+            val available = StatFs(filesDir.absolutePath).availableBytes
+            if (available < requiredFree) {
+                Toast.makeText(
+                    this,
+                    "Libere pelo menos ${formatBytes(requiredFree)} para baixar/retomar este modelo.",
+                    Toast.LENGTH_LONG
+                ).show()
                 return
             }
         }
@@ -517,8 +528,9 @@ class MainActivity : Activity() {
             ROLE_ASSISTANT,
             when {
                 content.isBlank() && attachment != null -> "Ainda não consigo ler o conteúdo dos anexos. Envie o texto diretamente na mensagem."
-                cached || localEngine.isLoaded() -> "Pensando..."
-                else -> "Baixando e preparando o modelo local. Na primeira vez pode demorar..."
+                modelAlreadyLoaded -> "Pensando com ${selectedModel.name}..."
+                cached -> "Carregando ${selectedModel.name} da memória local..."
+                else -> "Baixando ${selectedModel.name} • ${selectedModel.displaySize}..."
             }
         )
         conversation.messages.add(assistantMessage)
@@ -526,17 +538,49 @@ class MainActivity : Activity() {
         selectedAttachmentUri = null
         saveConversations()
         aiRequestRunning = content.isNotBlank()
+        if (content.isNotBlank() && needsLoad) {
+            engineLoading = true
+            engineLoadingModelId = selectedModel.id
+        }
         renderScreen()
 
         if (content.isBlank()) return
 
         activityScope.launch {
-            try {
-                val answer = withContext(Dispatchers.IO) {
-                    localEngine.chat(conversation.id, content, conversation.messages.dropLast(2).takeLast(12).map { it.role to it.text.takeLast(1500) })
+            val progressMonitor = if (needsLoad && !cached) launch {
+                while (isActive && engineLoadingModelId == selectedModel.id) {
+                    val bytes = withContext(Dispatchers.IO) {
+                        localEngine.downloadedModelBytes(selectedModel)
+                            .coerceAtMost(selectedModel.downloadBytes)
+                    }
+                    val percent = ((bytes * 100L) / selectedModel.downloadBytes.coerceAtLeast(1L))
+                        .toInt().coerceIn(0, 99)
+                    engineDownloadProgressView?.let { it.progress = percent; it.isIndeterminate = false }
+                    engineDownloadStatusView?.text =
+                        if (bytes > 0L) "Baixando pesos: ${formatBytes(bytes)} / ${selectedModel.displaySize} • $percent%"
+                        else "Conectando ao Hugging Face e iniciando download..."
+                    delay(900)
                 }
-                modelLabel = "Qwen 3 0.6B"
-                preferences.edit().putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
+            } else null
+
+            try {
+                if (needsLoad) {
+                    withContext(Dispatchers.IO) { localEngine.prepare(selectedModel.id) }
+                    engineLoading = false
+                    engineLoadingModelId = null
+                }
+                modelLabel = selectedModel.name
+                settingsPreferences.edit().putString(KEY_ENGINE_MODEL_ID, selectedModel.id).apply()
+                val previous = conversation.messages.dropLast(2).takeLast(12)
+                    .map { it.role to it.text.takeLast(1500) }
+                val answer = withContext(Dispatchers.IO) {
+                    localEngine.chat(
+                        conversation.id,
+                        content,
+                        previous,
+                        selectedModel.id
+                    )
+                }
                 assistantMessage.text = if (attachment != null) {
                     "$answer\n\nObservação: o arquivo '$attachment' foi anexado, mas ainda não foi lido pelo motor."
                 } else answer
@@ -545,7 +589,10 @@ class MainActivity : Activity() {
             } catch (error: Exception) {
                 assistantMessage.text = "Não consegui gerar uma resposta local. ${error.message ?: "Verifique o espaço livre e tente novamente."}"
             } finally {
+                progressMonitor?.cancel()
                 aiRequestRunning = false
+                engineLoading = false
+                engineLoadingModelId = null
                 conversation.updatedAt = System.currentTimeMillis()
                 if (!isFinishing && !isDestroyed) {
                     saveConversations()
@@ -574,10 +621,9 @@ class MainActivity : Activity() {
     private fun showModelPicker() {
         AlertDialog.Builder(this)
             .setTitle("Modelo de IA")
-            .setItems(arrayOf("Ativar motor de IA local", "Gerenciar modelos", "Configurações")) { _, which ->
+            .setItems(arrayOf("Escolher / baixar modelo", "Configurações")) { _, which ->
                 when (which) {
-                    0 -> { selectedTab = 1; renderScreen(); startLocalEngine() }
-                    1 -> { selectedTab = 1; renderScreen() }
+                    0 -> { selectedTab = 1; renderScreen() }
                     else -> { selectedTab = 4; renderScreen() }
                 }
             }
@@ -1440,6 +1486,7 @@ class MainActivity : Activity() {
         const val KEY_CURRENT_CONVERSATION = "current_conversation"
         const val KEY_SELECTED_MODEL_LABEL = "selected_local_model_label"
         const val KEY_INTERNET_ENABLED = "internet_access_enabled"
+        const val KEY_ENGINE_MODEL_ID = "selected_engine_model_id"
         const val REQUEST_ATTACHMENT = 4102
         const val MAX_CONVERSATIONS = 30
         const val ROLE_USER = "user"
