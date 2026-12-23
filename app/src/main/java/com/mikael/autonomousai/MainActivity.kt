@@ -37,7 +37,7 @@ private data class ChatConversation(
 )
 
 class MainActivity : Activity() {
-    private val background = Color.rgb(13, 16, 25)
+    private val backgroundColor = Color.rgb(13, 16, 25)
     private val surface = Color.rgb(22, 27, 40)
     private val surfaceRaised = Color.rgb(29, 35, 51)
     private val surfaceSoft = Color.rgb(36, 43, 61)
@@ -67,8 +67,8 @@ class MainActivity : Activity() {
             savedInstanceState?.getInt(STATE_SELECTED_TAB) ?: 0,
             tabLabels.size
         )
-        window.statusBarColor = background
-        window.navigationBarColor = background
+        window.statusBarColor = backgroundColor
+        window.navigationBarColor = backgroundColor
         window.decorView.systemUiVisibility = 0
         loadConversations()
         currentConversationId = savedInstanceState?.getString(STATE_CONVERSATION_ID)
@@ -99,7 +99,7 @@ class MainActivity : Activity() {
     private fun buildRoot() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(background)
+            setBackgroundColor(backgroundColor)
         }
         screenHost = FrameLayout(this)
         root.addView(screenHost, LinearLayout.LayoutParams(
@@ -172,7 +172,7 @@ class MainActivity : Activity() {
     private fun buildChatScreen(): LinearLayout {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(background)
+            setBackgroundColor(backgroundColor)
         }
         root.addView(buildChatHeader(), matchWidth())
         root.addView(buildModelBar(), matchWidth())
@@ -373,7 +373,7 @@ class MainActivity : Activity() {
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(9))
-            setBackgroundColor(background)
+            setBackgroundColor(backgroundColor)
         }
         if (selectedAttachmentName != null) {
             val attachment = LinearLayout(this).apply {
@@ -544,7 +544,7 @@ class MainActivity : Activity() {
 
     private fun pageRoot() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(background)
+        setBackgroundColor(backgroundColor)
         setPadding(dp(18), dp(22), dp(18), dp(12))
     }
 
