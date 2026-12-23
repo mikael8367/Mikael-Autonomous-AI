@@ -490,8 +490,8 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Ative a Internet em Configurações para baixar o modelo local na primeira execução.", Toast.LENGTH_LONG).show()
                 return
             }
-            if (StatFs(filesDir.absolutePath).availableBytes < 1_250_000_000L) {
-                Toast.makeText(this, "Libere pelo menos 1,25 GB de armazenamento para instalar o motor local.", Toast.LENGTH_LONG).show()
+            if (StatFs(filesDir.absolutePath).availableBytes < 900_000_000L) {
+                Toast.makeText(this, "Libere pelo menos 900 MB de armazenamento para instalar o motor local.", Toast.LENGTH_LONG).show()
                 return
             }
         }
@@ -628,7 +628,7 @@ class MainActivity : Activity() {
         }
         card.addView(label("✦  Onde Inference • motor local", 16f, textPrimary, true), matchWidth())
         card.addView(label(
-            "Modelo padrão: Qwen 2.5 Coder 1.5B Instruct • aproximadamente 941 MB. Inferência no próprio aparelho por CPU; após o primeiro download, pode funcionar offline.",
+            "Modelo leve: Qwen 3 0.6B Instruct • aproximadamente 0,5 GB. Inferência no próprio aparelho por CPU; após o primeiro download, pode funcionar offline.",
             12f, textSecondary
         ).apply { setPadding(0, dp(8), 0, dp(10)) }, matchWidth())
 
@@ -655,7 +655,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
         ))
         card.addView(label(
-            "Atenção: 1.5B usa mais memória que os modelos pequenos. No Galaxy A12 o desempenho pode ser lento e o Android pode encerrar o app se faltar RAM. Comece com poucos aplicativos abertos.",
+            "Atenção: O modelo 0.6B foi escolhido para reduzir o uso de RAM. No Galaxy A12 o desempenho pode ser lento e o Android pode encerrar o app se faltar RAM. Comece com poucos aplicativos abertos.",
             10f, textSecondary
         ).apply { setPadding(0, dp(10), 0, 0) }, matchWidth())
         return card.apply {
