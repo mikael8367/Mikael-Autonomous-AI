@@ -781,7 +781,7 @@ class MainActivity : Activity() {
             setTextIsSelectable(true)
             setTextDirection(android.view.View.TEXT_DIRECTION_FIRST_STRONG_LTR)
         }
-        scroll.addView(fileContent, ScrollView.LayoutParams(-1, -2))
+        scroll.addView(fileContent, android.widget.FrameLayout.LayoutParams(-1, -2))
         val availableHeightDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density).toInt()
         // Leave room for the summary, filename, progress, navigation, dialog title, and actions.
         // A short phone viewport must not hide the file-navigation or approval controls.
