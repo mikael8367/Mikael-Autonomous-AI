@@ -27,9 +27,11 @@ internal class OnDeviceInferenceEngine(context: Context) {
     fun isModelCached(): Boolean {
         return try {
             val root = engine.modelCacheDir
-            root.exists() && root.walkTopDown()
-                .filter { it.isFile }
-                .sumOf { it.length() } >= MIN_MODEL_CACHE_BYTES
+            root.exists() && root.walkTopDown().any { file ->
+                file.isFile &&
+                    file.extension.equals("gguf", ignoreCase = true) &&
+                    file.length() >= MIN_MODEL_CACHE_BYTES
+            }
         } catch (_: Exception) {
             false
         }
