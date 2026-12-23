@@ -2,10 +2,10 @@ package com.mikael.autonomousai
 
 import android.content.Context
 import com.ondeinference.onde.OndeInference
+import com.ondeinference.onde.OndeModels
 import com.ondeinference.onde.OndeSampling
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.File
 
 /**
  * Adapter for Onde Inference. The SDK ships the native CPU runtime and
@@ -38,7 +38,8 @@ internal class OnDeviceInferenceEngine(context: Context) {
 
     suspend fun prepare(): Float = mutex.withLock {
         if (loaded) return@withLock 0f
-        val elapsed = engine.loadDefaultModel(
+        val elapsed = engine.loadModel(
+            config = OndeModels.qwen3_0_6b(),
             systemPrompt = SYSTEM_PROMPT,
             sampling = OndeSampling.mobile()
         )
@@ -49,7 +50,8 @@ internal class OnDeviceInferenceEngine(context: Context) {
 
     suspend fun chat(conversationId: String, prompt: String): String = mutex.withLock {
         if (!loaded) {
-            engine.loadDefaultModel(
+            engine.loadModel(
+                config = OndeModels.qwen3_0_6b(),
                 systemPrompt = SYSTEM_PROMPT,
                 sampling = OndeSampling.mobile()
             )
@@ -73,7 +75,7 @@ internal class OnDeviceInferenceEngine(context: Context) {
     }
 
     private companion object {
-        const val MIN_MODEL_CACHE_BYTES = 850_000_000L
+        const val MIN_MODEL_CACHE_BYTES = 350_000_000L
         const val SYSTEM_PROMPT =
             "Você é Mikael AI, um assistente útil e cuidadoso, com foco em programação Android, Kotlin, Java e desenvolvimento de software. Responda em português brasileiro, seja claro e não invente informações. Quando não souber, diga que não sabe."
     }
