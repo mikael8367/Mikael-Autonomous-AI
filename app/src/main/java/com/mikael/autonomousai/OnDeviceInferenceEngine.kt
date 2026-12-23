@@ -98,8 +98,35 @@ internal class OnDeviceInferenceEngine(context: Context) {
         return File(cacheRoot, folderName)
     }
 
+    /**
+     * Onde/Hugging Face expects its cache root to exist before resolving model
+     * snapshots. Some Android installs do not create this directory until the
+     * first SDK download, which can fail before the SDK gets a chance to create it.
+     */
+    private fun ensureModelCacheDirectory(): File {
+        val directory = engine.modelCacheDir
+        if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory) {
+            throw IllegalStateException(
+                "Não foi possível criar a pasta de cache do motor local: ${directory.absolutePath}"
+            )
+        }
+        if (!directory.isDirectory) {
+            throw IllegalStateException(
+                "A pasta de cache do motor local não é um diretório: ${directory.absolutePath}"
+            )
+        }
+        if (!directory.canWrite()) {
+            throw IllegalStateException(
+                "Sem permissão de escrita na pasta de cache do motor local: ${directory.absolutePath}"
+            )
+        }
+        return directory
+    }
+
     private suspend fun ensureModelLoaded(model: EngineModel): Double {
         if (loaded && activeModelId == model.id) return 0.0
+
+        ensureModelCacheDirectory()
 
         if (loaded && activeModelId != model.id) {
             engine.unload()
