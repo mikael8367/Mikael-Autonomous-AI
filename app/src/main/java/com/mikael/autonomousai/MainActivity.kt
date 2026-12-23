@@ -186,9 +186,9 @@ class MainActivity : Activity() {
         val messageList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        scroll.addView(messageList, ScrollView.LayoutParams(
-            ScrollView.LayoutParams.MATCH_PARENT,
-            ScrollView.LayoutParams.WRAP_CONTENT
+        scroll.addView(messageList, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
         ))
 
         val conversation = currentConversation()
@@ -509,22 +509,22 @@ class MainActivity : Activity() {
         root.addView(pageHeader("Ajustes", "Configure como o Mikael AI deverá funcionar."),
             matchWidth())
         root.addView(infoCard(
+            "✦",
             "Provedores de IA",
             "Nenhum provedor conectado",
-            "A conexão com APIs ainda não foi implementada. Quando estiver disponível, você poderá inserir sua própria chave com segurança.",
-            "✦"
+            "A conexão com APIs ainda não foi implementada. Quando estiver disponível, você poderá inserir sua própria chave."
         ), matchWidth())
         root.addView(infoCard(
+            "▣",
             "Modelos locais",
             "Execução no dispositivo",
-            "A interface está preparada para receber futuramente as opções de modelos locais.",
-            "▣"
+            "A interface está preparada para receber futuramente as opções de modelos locais."
         ), matchWidth())
         root.addView(infoCard(
+            "⌘",
             "Conta e GitHub",
             "Conexões não configuradas",
-            "Nenhum token ou conta externa está conectado neste momento.",
-            "⌘"
+            "Nenhum token ou conta externa está conectado neste momento."
         ), matchWidth())
         return root
     }
@@ -538,7 +538,7 @@ class MainActivity : Activity() {
     ): LinearLayout {
         val root = pageRoot()
         root.addView(pageHeader(title, subtitle), matchWidth())
-        root.addView(infoCard(icon, cardTitle, description, icon), matchWidth())
+        root.addView(infoCard(icon, cardTitle, "Em desenvolvimento", description), matchWidth())
         return root
     }
 
@@ -560,7 +560,7 @@ class MainActivity : Activity() {
         return block
     }
 
-    private fun infoCard(icon: String, title: String, subtitle: String, unused: String): LinearLayout {
+    private fun infoCard(icon: String, title: String, subtitle: String, description: String): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -577,8 +577,11 @@ class MainActivity : Activity() {
             bottomMargin = dp(14)
         })
         card.addView(label(title, 16f, textPrimary, true), matchWidth())
-        card.addView(label(subtitle, 12f, textSecondary).apply {
+        card.addView(label(subtitle, 12f, Color.rgb(190, 181, 255)).apply {
             setPadding(0, dp(7), 0, 0)
+        }, matchWidth())
+        card.addView(label(description, 12f, textSecondary).apply {
+            setPadding(0, dp(9), 0, 0)
         }, matchWidth())
         return card.apply {
             val params = LinearLayout.LayoutParams(
