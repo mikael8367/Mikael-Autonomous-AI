@@ -6,17 +6,20 @@
 
 Aplicativo Android em desenvolvimento para um agente de IA com suporte futuro a tarefas autônomas, GitHub e modelos locais.
 
-## Identidade visual
+## Interface
 
-- Logo vetorial do projeto: [assets/logo.svg](assets/logo.svg).
-- Ícone Android adaptativo (Android 8+) com fallback vetorial para versões anteriores.
-- Paleta: azul-marinho, ciano e violeta.
+- Tela de conversa inspirada em padrões de usabilidade de assistentes móveis.
+- Histórico local de conversas, criação de novo chat e seletor visual de modelo.
+- Campo de mensagem com suporte a texto e seleção de arquivos.
+- Navegação inferior: Conversar, Tarefas, GitHub e Ajustes.
+- Tema escuro com identidade visual própria.
 
 ## Estado atual
 
 - Estrutura Android nativa em Kotlin.
-- Interface inicial com navegação inferior: Início, Tarefas, GitHub e Configurações.
-- Aba selecionada preservada durante recriações da Activity.
+- Histórico e mensagens salvos localmente no dispositivo.
+- As mensagens ainda não são enviadas a um modelo de IA; a integração de provedores está pendente.
+- A seleção de arquivos mostra o nome do anexo, mas o conteúdo ainda não é transmitido a um modelo.
 - Compatibilidade mínima: Android 6.0 (API 23); inclui Android 12.
 - Testes unitários para validar os limites de navegação.
 - GitHub Actions instala o Android SDK API 35, executa os testes, compila o APK de depuração e publica o artefato.
@@ -43,7 +46,3 @@ Para executar os testes unitários:
     gradle :app:testDebugUnitTest
 
 O repositório ainda não inclui Gradle Wrapper; por isso, a compilação local requer Gradle instalado. O workflow do GitHub instala Gradle 8.9 automaticamente.
-
-## Próximas etapas
-
-Implementar os módulos de agente, tarefas, integração GitHub, provedores de IA e inferência local. Nenhuma chave ou token deve ser armazenado no código-fonte.
