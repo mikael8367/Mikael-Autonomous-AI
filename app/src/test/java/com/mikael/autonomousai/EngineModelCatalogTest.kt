@@ -44,6 +44,16 @@ class EngineModelCatalogTest {
     }
 
     @Test
+    fun everyCatalogEntryMatchesTheActualOndeDownloadConfig() {
+        EngineModelCatalog.models.forEach { model ->
+            val config = model.config()
+            assertEquals("Repository mismatch for ${model.id}", model.repositoryId, config.modelId)
+            assertTrue("GGUF file mismatch for ${model.id}", model.weightFileName in config.files)
+            assertEquals("Tokenizer mismatch for ${model.id}", model.tokenizerRepositoryId, config.tokModelId)
+        }
+    }
+
+    @Test
     fun compactModelsUseTheExpectedGgufRepositoriesAndFiles() {
         val smol = EngineModelCatalog.find("smollm2-360m")!!
         assertEquals("unsloth/SmolLM2-360M-Instruct-GGUF", smol.config().modelId)
