@@ -36,7 +36,7 @@ internal class OnDeviceInferenceEngine(context: Context) {
 
     fun modelCachePath(): String = engine.modelCacheDir.absolutePath
 
-    suspend fun prepare(): Float = mutex.withLock {
+    suspend fun prepare(): Double = mutex.withLock {
         if (loaded) return@withLock 0f
         val elapsed = engine.loadModel(
             config = OndeModels.qwen3_0_6b(),
