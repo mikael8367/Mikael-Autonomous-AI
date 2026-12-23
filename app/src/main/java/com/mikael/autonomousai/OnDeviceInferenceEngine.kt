@@ -2,6 +2,7 @@ package com.mikael.autonomousai
 
 import android.content.Context
 import com.ondeinference.onde.OndeInference
+import com.ondeinference.onde.OndeMessage
 import com.ondeinference.onde.OndeModels
 import com.ondeinference.onde.OndeSampling
 import kotlinx.coroutines.sync.Mutex
@@ -48,7 +49,11 @@ internal class OnDeviceInferenceEngine(context: Context) {
         elapsed
     }
 
-    suspend fun chat(conversationId: String, prompt: String): String = mutex.withLock {
+    suspend fun chat(
+        conversationId: String,
+        prompt: String,
+        previousMessages: List<Pair<String, String>> = emptyList()
+    ): String = mutex.withLock {
         if (!loaded) {
             engine.loadModel(
                 config = OndeModels.qwen3_0_6b(),
@@ -60,6 +65,14 @@ internal class OnDeviceInferenceEngine(context: Context) {
 
         if (activeConversationId != conversationId) {
             engine.clearHistory()
+            previousMessages.forEach { (role, text) ->
+                if (text.isNotBlank()) {
+                    when (role) {
+                        "user" -> engine.pushHistory(OndeMessage.user(text))
+                        "assistant" -> engine.pushHistory(OndeMessage.assistant(text))
+                    }
+                }
+            }
             activeConversationId = conversationId
         }
 
