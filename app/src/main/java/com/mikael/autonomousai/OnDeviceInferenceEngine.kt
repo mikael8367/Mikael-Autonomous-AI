@@ -3,14 +3,14 @@ package com.mikael.autonomousai
 import android.content.Context
 import com.ondeinference.onde.OndeInference
 import com.ondeinference.onde.OndeMessage
-import com.ondeinference.onde.OndeModels
 import com.ondeinference.onde.OndeSampling
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.File
 
 /**
- * Adapter for Onde Inference. The SDK ships the native CPU runtime and
- * manages its own Hugging Face model cache in the app-private files directory.
+ * Adapter for Onde Inference. GGUF models are downloaded to the SDK's private
+ * Hugging Face cache and loaded one at a time into RAM.
  */
 internal class OnDeviceInferenceEngine(context: Context) {
     private val engine = OndeInference(context.applicationContext)
@@ -22,48 +22,97 @@ internal class OnDeviceInferenceEngine(context: Context) {
     @Volatile
     private var activeConversationId: String? = null
 
+    @Volatile
+    private var activeModelId: String? = null
+
     fun isLoaded(): Boolean = loaded
 
-    fun isModelCached(): Boolean {
+    fun loadedModelId(): String? = activeModelId
+
+    fun modelCachePath(): String = engine.modelCacheDir.absolutePath
+
+    /**
+     * Reads only the selected model repository's Hugging Face blobs directory.
+     * It includes *.incomplete files so the UI can show real bytes during download.
+     */
+    fun downloadedModelBytes(model: EngineModel): Long {
         return try {
-            val root = engine.modelCacheDir
-            root.exists() && root.walkTopDown().any { file ->
-                file.isFile &&
-                    file.extension.equals("gguf", ignoreCase = true) &&
-                    file.length() >= MIN_MODEL_CACHE_BYTES
-            }
+            val blobs = modelRepositoryDirectory(model).resolve("blobs")
+            blobs.listFiles()
+                ?.asSequence()
+                ?.filter { it.isFile }
+                ?.sumOf { it.length() }
+                ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    fun isModelCached(model: EngineModel): Boolean {
+        return try {
+            val snapshots = modelRepositoryDirectory(model).resolve("snapshots")
+            snapshots.listFiles()
+                ?.asSequence()
+                ?.filter { it.isDirectory }
+                ?.any { snapshot ->
+                    val weight = File(snapshot, model.weightFileName)
+                    weight.isFile && weight.length() >= (model.downloadBytes * 0.90).toLong()
+                }
+                ?: false
         } catch (_: Exception) {
             false
         }
     }
 
-    fun modelCachePath(): String = engine.modelCacheDir.absolutePath
+    private fun modelRepositoryDirectory(model: EngineModel): File {
+        val cacheRoot = engine.modelCacheDir
+        val folderName = "models--" + model.repositoryId.replace("/", "--")
+        return File(cacheRoot, folderName)
+    }
 
-    suspend fun prepare(): Double = mutex.withLock {
-        if (loaded) return@withLock 0.0
-        val elapsed = engine.loadModel(
-            config = OndeModels.qwen3_0_6b(),
-            systemPrompt = SYSTEM_PROMPT,
-            sampling = OndeSampling.mobile()
-        )
+    private fun ensureModelLoaded(model: EngineModel): Double {
+        if (loaded && activeModelId == model.id) return 0.0
+
+        if (loaded && activeModelId != model.id) {
+            engine.unload()
+            loaded = false
+            activeModelId = null
+            activeConversationId = null
+        }
+
+        val elapsed = runBlockingLoad(model)
         loaded = true
+        activeModelId = model.id
         activeConversationId = null
-        elapsed
+        return elapsed
+    }
+
+    private fun runBlockingLoad(model: EngineModel): Double {
+        // This method is called only from a suspend function while holding mutex.
+        return kotlinx.coroutines.runBlocking {
+            engine.loadModel(
+                config = model.config(),
+                systemPrompt = SYSTEM_PROMPT,
+                sampling = OndeSampling.mobile()
+            )
+        }
+    }
+
+    suspend fun prepare(modelId: String): Double = mutex.withLock {
+        val model = EngineModelCatalog.find(modelId)
+            ?: throw IllegalArgumentException("Modelo não encontrado: $modelId")
+        ensureModelLoaded(model)
     }
 
     suspend fun chat(
         conversationId: String,
         prompt: String,
-        previousMessages: List<Pair<String, String>> = emptyList()
+        previousMessages: List<Pair<String, String>> = emptyList(),
+        modelId: String = EngineModelCatalog.defaultModel.id
     ): String = mutex.withLock {
-        if (!loaded) {
-            engine.loadModel(
-                config = OndeModels.qwen3_0_6b(),
-                systemPrompt = SYSTEM_PROMPT,
-                sampling = OndeSampling.mobile()
-            )
-            loaded = true
-        }
+        val model = EngineModelCatalog.find(modelId)
+            ?: throw IllegalArgumentException("Modelo não encontrado: $modelId")
+        ensureModelLoaded(model)
 
         if (activeConversationId != conversationId) {
             engine.clearHistory()
@@ -85,12 +134,12 @@ internal class OnDeviceInferenceEngine(context: Context) {
         if (!loaded) return@withLock null
         val result = engine.unload()
         loaded = false
+        activeModelId = null
         activeConversationId = null
         result
     }
 
     private companion object {
-        const val MIN_MODEL_CACHE_BYTES = 350_000_000L
         const val SYSTEM_PROMPT =
             "Você é Mikael AI, um assistente útil e cuidadoso, com foco em programação Android, Kotlin, Java e desenvolvimento de software. Responda em português brasileiro, seja claro e não invente informações. Quando não souber, diga que não sabe."
     }
