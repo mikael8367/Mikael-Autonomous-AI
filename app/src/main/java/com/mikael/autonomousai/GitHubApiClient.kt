@@ -21,6 +21,7 @@ internal object GitHubApiClient {
             connection.requestMethod = "GET"
             connection.connectTimeout = 12_000
             connection.readTimeout = 12_000
+            connection.setRequestProperty("User-Agent", "Mikael-Autonomous-AI")
             connection.setRequestProperty("Accept", "application/vnd.github+json")
             connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             connection.setRequestProperty("Authorization", "Bearer $token")
