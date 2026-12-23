@@ -1400,7 +1400,7 @@ class MainActivity : Activity() {
             "ⓘ",
             "Estado da integração",
             "Motor local e ferramentas integradas",
-            "O chat usa Onde Inference localmente. Com Internet ativada e chaves configuradas, o agente pode pesquisar na web, consultar repositórios, listar arquivos e branches, ler código, verificar execuções do Actions, criar issues e propor commits. Toda escrita exige confirmação."
+            "O chat usa Onde Inference localmente. Com Internet ativada e chaves configuradas, o agente pode pesquisar na web, ler repositórios/arquivos/código, consultar Actions, criar branches e PRs, publicar issues/comentários, mesclar PRs e enviar commits com vários arquivos. Toda mutação exige confirmação."
         ), matchWidth())
 
         val modelsCard = infoCard(
