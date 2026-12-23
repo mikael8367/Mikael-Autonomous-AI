@@ -19,13 +19,13 @@ internal object AgentToolProtocol {
         - github_search_repositories: argumentos {"query":"texto"}
         - github_get_repository: argumentos {"owner":"conta","repo":"repositorio"}
         - github_list_branches: argumentos {"owner":"conta","repo":"repositorio"}
-        - github_get_file: argumentos {"owner":"conta","repo":"repositorio","path":"caminho/arquivo","branch":"main"}
+        - github_get_file: argumentos {"owner":"conta","repo":"repositorio","path":"caminho/arquivo","branch":"main"}\n        - github_list_files: argumentos {"owner":"conta","repo":"repositorio","path":"pasta","branch":"main"}\n        - github_get_workflow_runs: argumentos {"owner":"conta","repo":"repositorio"}
         - github_write_file: argumentos {"owner":"conta","repo":"repositorio","path":"caminho/arquivo","content":"arquivo completo","message":"mensagem do commit","branch":"main"}
         - github_create_issue: argumentos {"owner":"conta","repo":"repositorio","title":"título","body":"descrição"}
         A criação ou atualização de arquivo e a criação de issue SEMPRE exigem aprovação explícita do usuário no aplicativo.
         Nunca peça ao usuário para enviar tokens ou chaves na conversa. Nunca tente ler tokens, segredos ou variáveis privadas.
         Não existe ferramenta para apagar arquivos, apagar repositórios, apagar branches, fazer force push ou alterar permissões.
-        Para programar: primeiro consulte os arquivos relevantes; só depois proponha alterações. Não invente o conteúdo atual de arquivos.
+        Para programar: primeiro consulte os arquivos relevantes; só depois proponha alterações. Não invente o conteúdo atual de arquivos. Use a branch padrão do repositório (normalmente main) e nunca crie branches.
         Ao pesquisar, resuma os resultados e cite os URLs retornados pela ferramenta.
         Se uma ferramenta não estiver disponível, explique a limitação em vez de fingir que executou.
         """.trimIndent()
