@@ -23,7 +23,9 @@ command -v cargo-ndk >/dev/null
 # The crash log points to Candle's ARM dot-product kernel. Force a baseline
 # ARM64 build so this library never emits SDOT for devices without FEAT_DotProd.
 rustup target add "$TARGET"
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C target-feature=-dotprod"
+# RUSTFLAGS is inherited by every Cargo dependency, including Candle and the
+# vendored Mistral stack. This target build is ARM64-only.
+export RUSTFLAGS="-C target-feature=-dotprod"
 FILTER_ABI="$ABI" "$ONDE_ROOT/sdk/kotlin/scripts/build-android.sh"
 
 if [[ ! -s "$SOURCE" ]]; then
