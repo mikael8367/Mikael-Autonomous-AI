@@ -4,7 +4,6 @@ import android.content.Context
 import android.system.Os
 import com.ondeinference.onde.OndeInference
 import com.ondeinference.onde.OndeMessage
-import com.ondeinference.onde.OndeSampling
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -140,7 +139,11 @@ internal class OnDeviceInferenceEngine(context: Context) {
         val elapsed = engine.loadModel(
             config = model.config(),
             systemPrompt = SYSTEM_PROMPT,
-            sampling = OndeSampling.default()
+            // Let Onde choose its platform/model-aware defaults. Qwen 3 uses
+            // extended thinking and needs a larger token budget than the
+            // generic 512-token chat default; passing OndeSampling.default()
+            // here would override that native selection.
+            sampling = null
         )
         loaded = true
         activeModelId = model.id
