@@ -10,7 +10,7 @@ class AgentToolProtocolTest {
     @Test
     fun parsesToolCallWithNestedJsonAndEscapedText() {
         val parsed = AgentToolProtocol.parse(
-            """<tool_call>{"tool":"github_write_file","arguments":{"owner":"mikael8367","repo":"demo","path":"src/Main.kt","content":"val text = \\"{hello}\\"","message":"update"}}</tool_call>"""
+            """<tool_call>{"tool":"github_write_file","arguments":{"owner":"mikael8367","repo":"demo","path":"src/Main.kt","content":"val text = \"{hello}\"","message":"update"}}</tool_call>"""
         )
 
         assertNotNull(parsed)
