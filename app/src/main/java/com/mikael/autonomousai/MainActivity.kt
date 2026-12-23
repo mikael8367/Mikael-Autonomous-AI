@@ -517,6 +517,8 @@ class MainActivity : Activity() {
                 val answer = withContext(Dispatchers.IO) {
                     localEngine.chat(conversation.id, content.ifBlank { "O usuário selecionou um arquivo chamado $attachment, mas não enviou texto." })
                 }
+                modelLabel = "Onde local"
+                preferences.edit().putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
                 assistantMessage.text = if (attachment != null) {
                     "$answer\n\nObservação: o arquivo '$attachment' foi anexado, mas a leitura de arquivos ainda não está ligada ao motor."
                 } else answer
@@ -550,15 +552,10 @@ class MainActivity : Activity() {
     private fun showModelPicker() {
         AlertDialog.Builder(this)
             .setTitle("Modelo de IA")
-            .setItems(arrayOf("Gerenciar modelos locais", "Automático (padrão)", "Configurar provedor")) { _, which ->
+            .setItems(arrayOf("Ativar motor de IA local", "Gerenciar modelos", "Configurações")) { _, which ->
                 when (which) {
-                    0 -> { selectedTab = 1; renderScreen() }
-                    1 -> {
-                        modelLabel = "Automático"
-                        selectedLocalModelId = null
-                        preferences.edit().remove(KEY_SELECTED_MODEL_ID).putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
-                        renderScreen()
-                    }
+                    0 -> { selectedTab = 1; renderScreen(); startLocalEngine() }
+                    1 -> { selectedTab = 1; renderScreen() }
                     else -> { selectedTab = 4; renderScreen() }
                 }
             }
@@ -676,6 +673,8 @@ class MainActivity : Activity() {
         activityScope.launch {
             try {
                 withContext(Dispatchers.IO) { localEngine.prepare() }
+                modelLabel = "Onde local"
+                preferences.edit().putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
                 Toast.makeText(this@MainActivity, "Motor local pronto. Carregamento concluído.", Toast.LENGTH_LONG).show()
             } catch (error: Exception) {
                 Toast.makeText(this@MainActivity, "Falha ao iniciar o motor: ${error.message ?: "erro desconhecido"}", Toast.LENGTH_LONG).show()
@@ -882,7 +881,7 @@ class MainActivity : Activity() {
             .putString(KEY_SELECTED_MODEL_ID, model.id)
             .putString(KEY_SELECTED_MODEL_LABEL, modelLabel)
             .apply()
-        Toast.makeText(this, "Modelo selecionado. O motor local ainda não está conectado.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Arquivo marcado. O motor Onde ainda utiliza o modelo que ele próprio gerencia.", Toast.LENGTH_LONG).show()
         renderScreen()
     }
 
@@ -1043,8 +1042,8 @@ class MainActivity : Activity() {
         content.addView(infoCard(
             "ⓘ",
             "Estado da integração",
-            "Acesso básico preparado; agente ainda não conectado",
-            "O app já tem permissão Android para Internet e um cliente que valida o token no GitHub. Ainda falta conectar essas ferramentas ao agente de IA para ele pesquisar na web e operar repositórios. O token nunca deve ser compartilhado em conversas."
+            "Motor local conectado; ferramentas online em andamento",
+            "O chat usa Onde Inference para gerar respostas localmente por CPU. O primeiro uso baixa o modelo Qwen 2.5 Coder 1.5B (cerca de 941 MB); depois ele fica em cache para uso offline. A integração de pesquisa web e comandos GitHub ao agente ainda é uma etapa separada."
         ), matchWidth())
 
         val modelsCard = infoCard(
