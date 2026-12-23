@@ -475,9 +475,9 @@ internal class AgentToolClient(
 
     private fun createBranch(args: JSONObject): String {
         val owner = required(args, "owner"); val repo = required(args, "repo")
-        val branch = required(args, "branch"); val base = required(args, "from_branch")
-        require(branch.length <= 240 && !branch.startsWith("/") && !branch.contains("..")) { "Nome de branch inválido." }
-        val baseRef = githubRequest("/repos/${segment(owner)}/${segment(repo)}/git/ref/heads/${segment(base)}") as JSONObject
+        val branch = validateBranchName(required(args, "branch")); val base = validateBranchName(required(args, "from_branch"))
+        val basePath = base.split("/").joinToString("/") { segment(it) }
+        val baseRef = githubRequest("/repos/${segment(owner)}/${segment(repo)}/git/ref/heads/" + basePath) as JSONObject
         val sha = baseRef.optJSONObject("object")?.optString("sha").orEmpty()
         require(sha.matches(Regex("[0-9a-fA-F]{40}"))) { "SHA da branch base inválido." }
         val payload = JSONObject().put("ref", "refs/heads/$branch").put("sha", sha)
@@ -547,11 +547,12 @@ internal class AgentToolClient(
     }
 
     private fun deleteBranch(args: JSONObject): String {
-        val owner=required(args,"owner"); val repo=required(args,"repo"); val branch=required(args,"branch")
+        val owner=required(args,"owner"); val repo=required(args,"repo"); val branch=validateBranchName(required(args,"branch"))
         val repoInfo=githubRequest("/repos/${segment(owner)}/${segment(repo)}") as JSONObject
         val defaultBranch=repoInfo.optString("default_branch")
         require(branch != defaultBranch && branch != "main" && branch != "master") { "Exclusão da branch principal bloqueada por segurança." }
-        val response=requestRaw("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/git/refs/heads/${segment(branch)}","DELETE",githubToken())
+        val branchPath = branch.split("/").joinToString("/") { segment(it) }
+        val response=requestRaw("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/git/refs/heads/" + branchPath,"DELETE",githubToken())
         if(response.status !in 200..299) throw githubError(response.status,response.body)
         return "Branch $branch removida após confirmação."
     }
@@ -645,6 +646,15 @@ internal class AgentToolClient(
     private fun required(args: JSONObject, key: String): String =
         args.optString(key).trim().takeIf { it.isNotBlank() && it != "null" }
             ?: throw IllegalArgumentException("Campo obrigatório ausente: $key")
+
+    private fun validateBranchName(branch: String): String {
+        require(branch.length in 1..240 && !branch.startsWith("/") && !branch.endsWith("/") &&
+            !branch.contains("..") && !branch.contains("//") && !branch.contains("@{") &&
+            branch.split("/").none { it.isBlank() || it.startsWith(".") || it.endsWith(".lock") } &&
+            branch.none { it.isWhitespace() || it in charArrayOf('~', '^', ':', '?', '*', '[', '\\\\') } &&
+            !branch.endsWith(".")) { "Nome de branch inválido." }
+        return branch
+    }
 
     private fun validatePath(path: String): String {
         require(path.isNotBlank() && path.length <= 240 && !path.startsWith("/")) { "Caminho de arquivo inválido." }
