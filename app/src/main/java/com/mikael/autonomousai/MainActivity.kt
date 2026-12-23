@@ -686,6 +686,7 @@ class MainActivity : Activity() {
                     preview + System.lineSeparator() + System.lineSeparator() +
                         "Esta ação fará um commit ou criará uma issue na sua conta. Só será executada depois da sua aprovação."
                 )
+                .setCancelable(false)
                 .setNegativeButton("Cancelar") { _, _ ->
                     if (continuation.isActive) continuation.resume(false)
                 }
