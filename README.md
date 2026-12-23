@@ -4,14 +4,14 @@
   <img src="assets/logo.svg" alt="Logo do Mikael Autonomous AI" width="260" />
 </p>
 
-Aplicativo Android em desenvolvimento para um agente de IA com suporte futuro a tarefas autônomas, GitHub e modelos locais.
+Aplicativo Android em desenvolvimento para um agente de IA com chat local, integração GitHub e ferramentas online em evolução.
 
 ## Interface
 
 - Tela de conversa inspirada em padrões de usabilidade de assistentes móveis.
 - Histórico local de conversas, criação de novo chat e seletor visual de modelo.
 - Campo de mensagem com suporte a texto e seleção de arquivos.
-- Navegação inferior: Conversar, Tarefas, GitHub e Ajustes.
+- Navegação inferior: Conversar, Modelos, Tarefas, GitHub e Ajustes.
 - Tema escuro com identidade visual própria.
 
 
@@ -26,15 +26,17 @@ A aba **Modelos** permite baixar e gerenciar modelos GGUF escolhidos pelo usuár
 - Verificação de espaço livre antes de iniciar e confirmação antes de remover.
 - Seleção persistida do modelo preferido.
 
-**Limitação importante:** esta etapa instala e organiza os arquivos GGUF. Ela ainda não integra o motor nativo llama.cpp, portanto selecionar um modelo não significa que o chat já executa inferência offline. A integração do motor será uma etapa separada. Os tamanhos são aproximados e podem variar conforme o arquivo servido pelo repositório.
+**Motor de inferência:** o chat foi conectado ao SDK Android Kotlin do **Onde Inference 1.7.0**, um motor pronto com runtime nativo para inferência local, carregamento GGUF e respostas por CPU. O modelo padrão do SDK é Qwen 2.5 Coder 1.5B Instruct (aprox. 941 MB), baixado pelo próprio SDK e guardado no cache interno do aplicativo. É necessário Android 8.0/API 26 ou superior. A primeira execução exige Internet e cerca de 1,25 GB livres; depois do cache, o motor pode responder offline.
+
+**Importante:** os dois arquivos GGUF oferecidos no catálogo antigo continuam preservados e baixáveis, mas ainda não são carregados diretamente pelo SDK Onde. O motor gerencia seu próprio modelo. O desempenho do modelo 1.5B em celulares com pouca RAM pode ser limitado, especialmente no Galaxy A12; ainda é necessário testar no aparelho.
 
 ## Estado atual
 
 - Estrutura Android nativa em Kotlin.
 - Histórico e mensagens salvos localmente no dispositivo.
-- As mensagens ainda não são enviadas a um modelo de IA; a integração de provedores está pendente.
+- O chat usa o motor local Onde Inference. O modelo é carregado quando o usuário ativa o motor ou envia a primeira mensagem.
 - A seleção de arquivos mostra o nome do anexo, mas o conteúdo ainda não é transmitido a um modelo.
-- Compatibilidade mínima: Android 6.0 (API 23); inclui Android 12.
+- Compatibilidade mínima: Android 8.0 (API 26); inclui Android 12.
 - Testes unitários para validar os limites de navegação.
 - GitHub Actions instala o Android SDK API 35, executa os testes, compila o APK de depuração e publica o artefato.
 
@@ -70,4 +72,4 @@ Na aba **Configurações**:
 - É possível testar a autenticação com `GET https://api.github.com/user` e remover o token localmente. Remover do app não revoga o token no GitHub.
 - A opção **Permitir acesso à Internet** registra a preferência para os recursos online do agente. O app declara a permissão Android `INTERNET` e usa a conexão Wi-Fi/dados móveis do dispositivo.
 
-**Limitação atual:** a tela e o armazenamento seguro estão implementados, assim como o teste de autenticação do GitHub. A IA ainda não está conectada a ferramentas de repositório nem a um mecanismo de pesquisa web; essa integração do agente é uma etapa posterior. Crie um PAT com o menor conjunto de permissões necessário e nunca cole o token em conversas ou issues públicas.
+**Limitação atual:** o motor local responde usando o modelo instalado. A validação do token do GitHub está implementada, mas os comandos de repositório e a pesquisa web ainda não estão conectados ao agente. Anexos também ainda não são lidos pelo modelo. Crie um PAT com o menor conjunto de permissões necessário e nunca cole o token em conversas ou issues públicas.
