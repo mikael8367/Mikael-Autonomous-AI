@@ -17,13 +17,23 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var tabButtons: List<TextView>
     private val tabs = listOf("Início", "Tarefas", "GitHub", "Configurações")
+    private var selectedTab = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        selectedTab = TabSelection.normalize(
+            savedInstanceState?.getInt(STATE_SELECTED_TAB) ?: 0,
+            tabs.size
+        )
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
         buildInterface()
-        showTab(0)
+        showTab(selectedTab)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_SELECTED_TAB, selectedTab)
     }
 
     private fun buildInterface() {
@@ -41,7 +51,7 @@ class MainActivity : Activity() {
         }, matchWrap())
 
         root.addView(TextView(this).apply {
-            text = "Seu agente,\nsuas tarefas."
+            text = "Seu agente,\\nsuas tarefas."
             textSize = 30f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
@@ -68,6 +78,8 @@ class MainActivity : Activity() {
                 textSize = 10f
                 gravity = Gravity.CENTER
                 setPadding(dp(3), dp(12), dp(3), dp(12))
+                isClickable = true
+                isFocusable = true
                 setOnClickListener { showTab(index) }
                 navigation.addView(this, LinearLayout.LayoutParams(0, dp(52), 1f))
             }
@@ -77,19 +89,27 @@ class MainActivity : Activity() {
     }
 
     private fun showTab(index: Int) {
+        selectedTab = TabSelection.normalize(index, tabs.size)
         tabButtons.forEachIndexed { i, button ->
-            button.setTextColor(if (i == index) accentColor else mutedColor)
-            button.typeface = if (i == index) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            button.setTextColor(if (i == selectedTab) accentColor else mutedColor)
+            button.typeface = if (i == selectedTab) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            button.isSelected = i == selectedTab
+            button.contentDescription = if (i == selectedTab) {
+                "${tabs[i]}, selecionada"
+            } else {
+                tabs[i]
+            }
         }
+
         content.removeAllViews()
         content.addView(TextView(this).apply {
-            text = tabs[index]
+            text = tabs[selectedTab]
             textSize = 22f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
         }, matchWrap())
 
-        val description = when (index) {
+        val description = when (selectedTab) {
             0 -> "Base do aplicativo criada. O painel do agente será desenvolvido aqui."
             1 -> "As tarefas autônomas e o acompanhamento de execução serão adicionados nesta área."
             2 -> "A conexão segura com o GitHub e a seleção de repositórios serão implementadas aqui."
@@ -111,4 +131,8 @@ class MainActivity : Activity() {
         LinearLayout.LayoutParams.MATCH_PARENT,
         LinearLayout.LayoutParams.WRAP_CONTENT
     )
+
+    private companion object {
+        const val STATE_SELECTED_TAB = "state_selected_tab"
+    }
 }
