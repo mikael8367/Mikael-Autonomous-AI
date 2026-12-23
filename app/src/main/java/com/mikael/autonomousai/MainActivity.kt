@@ -186,13 +186,7 @@ class MainActivity : Activity() {
                 "Quando a execução autônoma for implementada, as tarefas, etapas e resultados aparecerão aqui.",
                 "◷"
             )
-            3 -> buildPlaceholderScreen(
-                "GitHub",
-                "Seus repositórios em um só lugar.",
-                "Conecte seu GitHub",
-                "A integração com repositórios ainda não está ativa. Nenhum acesso será feito até você configurar a conexão.",
-                "⌘"
-            )
+            3 -> buildGitHubScreen()
             else -> buildSettingsScreen()
         }
         screenHost.addView(screen, FrameLayout.LayoutParams(
@@ -1210,7 +1204,7 @@ class MainActivity : Activity() {
             "⌘",
             "Token de acesso pessoal",
             if (githubTokenStore.hasToken()) "Token salvo com criptografia" else "GitHub ainda não conectado",
-            "Cole seu Personal Access Token (PAT). Ele será criptografado com uma chave do Android Keystore. Para ler arquivos, use Contents: read; para gravar, Contents: read and write. Issues: write é necessário para criar issues."
+            "Cole seu Personal Access Token (PAT). Ele será criptografado com uma chave do Android Keystore. Para ler arquivos, use Contents: read; para gravar, Contents: read and write. Issues: write é necessário para criar issues. Para alterar arquivos em .github/workflows, o GitHub também exige Workflows: write."
         ), matchWidth())
 
         val tokenInput = EditText(this).apply {
@@ -1425,6 +1419,44 @@ class MainActivity : Activity() {
             setOnClickListener { action() }
         }
 
+    private fun buildGitHubScreen(): ScrollView {
+        val content = pageRoot()
+        content.addView(pageHeader("GitHub e ferramentas", "Dê tarefas ao agente pela conversa. Escritas sempre pedem confirmação."), matchWidth())
+        content.addView(infoCard(
+            "⌘",
+            "Conexão GitHub",
+            if (githubTokenStore.hasToken()) "Token salvo e criptografado" else "GitHub ainda não conectado",
+            "O agente pode listar seus repositórios e branches, pesquisar repositórios, ler arquivos e consultar as últimas execuções do Actions. Também pode criar ou atualizar arquivos e abrir issues após sua aprovação."
+        ), matchWidth())
+        content.addView(infoCard(
+            "⌕",
+            "Pesquisa na Internet",
+            if (exaApiKeyStore.hasKey()) "Chave Exa salva" else "Chave Exa necessária",
+            "A pesquisa usa a API da Exa e pode consumir créditos. Configure a chave e mantenha o acesso à Internet ativado."
+        ), matchWidth())
+        content.addView(label("FERRAMENTAS DISPONÍVEIS", 11f, Color.rgb(190, 181, 255), true).apply {
+            setPadding(dp(2), dp(8), 0, dp(9))
+        }, matchWidth())
+        content.addView(infoCard("⌕", "Pesquisa web", "search_web", "Busca páginas, trechos relevantes e URLs para a IA resumir com fontes."), matchWidth())
+        content.addView(infoCard("▤", "Arquivos e repositórios", "GitHub leitura", "Lista repositórios, branches e diretórios, lê arquivos e consulta execuções do Actions."), matchWidth())
+        content.addView(infoCard("✎", "Programação no GitHub", "GitHub escrita com aprovação", "A IA pode propor um novo arquivo ou atualização. O aplicativo mostra o destino e uma prévia; o commit só acontece depois que você confirmar."), matchWidth())
+        content.addView(settingsAction("Configurar tokens e Internet", true) {
+            selectedTab = 4
+            renderScreen()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(8) })
+        content.addView(settingsAction("Abrir conversa com o agente", false) {
+            selectedTab = 0
+            renderScreen()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
+        return ScrollView(this).apply {
+            setBackgroundColor(backgroundColor)
+            isFillViewport = true
+            addView(content, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+    }
     private fun buildPlaceholderScreen(
         title: String,
         subtitle: String,
