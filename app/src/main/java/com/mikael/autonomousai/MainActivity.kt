@@ -27,10 +27,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class ChatMessage(
     val role: String,
-    val text: String,
+    var text: String,
     val attachmentName: String? = null
 )
 
@@ -70,6 +76,10 @@ class MainActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("mikael_chat_store", MODE_PRIVATE) }
     private val settingsPreferences by lazy { getSharedPreferences("mikael_settings", MODE_PRIVATE) }
     private val githubTokenStore by lazy { GitHubTokenStore(this) }
+    private val localEngine by lazy { LocalInferenceRuntime.get(applicationContext) }
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var engineLoading = false
+    private var aiRequestRunning = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,6 +100,11 @@ class MainActivity : Activity() {
         }
         buildRoot()
         renderScreen()
+    }
+
+    override fun onDestroy() {
+        activityScope.cancel()
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -262,7 +277,11 @@ class MainActivity : Activity() {
         bar.addView(chip, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)
         ))
-        val statusText = if (selectedLocalModelId != null) "  •  Modelo baixado; motor local pendente" else "  •  Ainda sem provedor conectado"
+        val statusText = when {
+            localEngine.isLoaded() -> "  •  Motor local pronto"
+            localEngine.isModelCached() -> "  •  Modelo local baixado"
+            else -> "  •  Motor local não iniciado"
+        }
         val status = label(statusText, 10f, textSecondary)
         bar.addView(status, LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
@@ -459,6 +478,22 @@ class MainActivity : Activity() {
         val content = messageInput.text.toString().trim()
         val attachment = selectedAttachmentName
         if (content.isEmpty() && attachment == null) return
+        if (aiRequestRunning || engineLoading) {
+            Toast.makeText(this, "Aguarde a resposta atual terminar.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val cached = localEngine.isModelCached()
+        if (!localEngine.isLoaded() && !cached) {
+            if (!settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)) {
+                Toast.makeText(this, "Ative a Internet em Configurações para baixar o modelo local na primeira execução.", Toast.LENGTH_LONG).show()
+                return
+            }
+            if (StatFs(filesDir.absolutePath).availableBytes < 1_250_000_000L) {
+                Toast.makeText(this, "Libere pelo menos 1,25 GB de armazenamento para instalar o motor local.", Toast.LENGTH_LONG).show()
+                return
+            }
+        }
 
         val conversation = currentConversation()
         conversation.messages.add(ChatMessage(ROLE_USER, content, attachment))
@@ -466,14 +501,34 @@ class MainActivity : Activity() {
             conversation.title = content.take(38).ifBlank { attachment ?: "Arquivo" }
         }
         conversation.updatedAt = System.currentTimeMillis()
-        conversation.messages.add(ChatMessage(
+        val assistantMessage = ChatMessage(
             ROLE_ASSISTANT,
-            "Sua mensagem ficou salva nesta conversa. Para receber uma resposta real, conecte um provedor de IA em Ajustes. A integração com modelos ainda não está ativa."
-        ))
+            if (cached || localEngine.isLoaded()) "Pensando..." else "Baixando e preparando o modelo local. Na primeira vez pode demorar..."
+        )
+        conversation.messages.add(assistantMessage)
         selectedAttachmentName = null
         selectedAttachmentUri = null
         saveConversations()
         renderScreen()
+        aiRequestRunning = true
+
+        activityScope.launch {
+            try {
+                val answer = withContext(Dispatchers.IO) {
+                    localEngine.chat(conversation.id, content.ifBlank { "O usuário selecionou um arquivo chamado $attachment, mas não enviou texto." })
+                }
+                assistantMessage.text = if (attachment != null) {
+                    "$answer\n\nObservação: o arquivo '$attachment' foi anexado, mas a leitura de arquivos ainda não está ligada ao motor."
+                } else answer
+            } catch (error: Exception) {
+                assistantMessage.text = "Não consegui gerar uma resposta local. ${error.message ?: "Verifique o espaço livre e tente novamente."}"
+            } finally {
+                aiRequestRunning = false
+                conversation.updatedAt = System.currentTimeMillis()
+                saveConversations()
+                renderScreen()
+            }
+        }
     }
 
     private fun showConversationHistory() {
@@ -527,19 +582,23 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(22), dp(18), dp(24))
         }
-        content.addView(pageHeader("Modelos locais", "Baixe modelos GGUF para guardar no aparelho."),
-            matchWidth())
+        content.addView(pageHeader("Motor e modelos", "Ative a IA local para conversar sem enviar prompts à nuvem."), matchWidth())
+        content.addView(buildInferenceEngineCard(), matchWidth())
+        content.addView(label(
+            "OUTROS ARQUIVOS GGUF",
+            11f, Color.rgb(190, 181, 255), true
+        ).apply { setPadding(dp(2), dp(13), 0, dp(8)) }, matchWidth())
         content.addView(infoCard(
             "ⓘ",
-            "Antes de instalar",
-            "Downloads sob seu controle",
-            "Os modelos ocupam centenas de MB. Use Wi-Fi e confira o espaço livre. No Galaxy A12, comece com apenas um modelo pequeno. Baixar não ativa a IA: o motor de inferência ainda será integrado."
+            "Sobre os downloads antigos",
+            "Arquivos preservados",
+            "Os dois GGUF abaixo continuam disponíveis para download e remoção, mas o SDK Onde gerencia seu próprio modelo/cache. Esses arquivos baixados manualmente ainda não são carregados pelo motor."
         ), matchWidth())
         LocalModelCatalog.models.forEach { model ->
             content.addView(buildLocalModelCard(model), matchWidth())
         }
         content.addView(label(
-            "Os arquivos ficam na pasta privada do aplicativo. Desinstalar o app remove esses arquivos. Fontes: Hugging Face.",
+            "Os downloads manuais ficam na pasta privada do app. O motor Onde guarda o próprio modelo em cache interno. Desinstalar o app remove esses dados.",
             10f, textSecondary
         ).apply { setPadding(dp(3), dp(5), dp(3), dp(8)) }, matchWidth())
         return ScrollView(this).apply {
@@ -549,6 +608,101 @@ class MainActivity : Activity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
             ))
+        }
+    }
+
+    private fun buildInferenceEngineCard(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = rounded(surface, 19f, border)
+        }
+        card.addView(label("✦  Onde Inference • motor local", 16f, textPrimary, true), matchWidth())
+        card.addView(label(
+            "Modelo padrão: Qwen 2.5 Coder 1.5B Instruct • aproximadamente 941 MB. Inferência no próprio aparelho por CPU; após o primeiro download, pode funcionar offline.",
+            12f, textSecondary
+        ).apply { setPadding(0, dp(8), 0, dp(10)) }, matchWidth())
+
+        val cached = localEngine.isModelCached()
+        val state = when {
+            engineLoading -> "Preparando o motor e carregando o modelo..."
+            localEngine.isLoaded() -> "Motor ativo e pronto para conversar"
+            cached -> "Modelo em cache; pode ser carregado sem baixar novamente"
+            else -> "Ainda não instalado • precisa de Internet na primeira execução"
+        }
+        card.addView(label(state, 11f, if (localEngine.isLoaded()) success else Color.rgb(190, 181, 255), true)
+            .apply { setPadding(0, 0, 0, dp(10)) }, matchWidth())
+
+        val action = if (localEngine.isLoaded()) {
+            modelAction("Descarregar da memória", false) { stopLocalEngine() }
+        } else {
+            modelAction(
+                if (engineLoading) "Carregando..." else if (cached) "Carregar motor local" else "Baixar e ativar motor (~941 MB)",
+                true
+            ) { startLocalEngine() }
+        }
+        action.isEnabled = !engineLoading
+        card.addView(action, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+        ))
+        card.addView(label(
+            "Atenção: 1.5B usa mais memória que os modelos pequenos. No Galaxy A12 o desempenho pode ser lento e o Android pode encerrar o app se faltar RAM. Comece com poucos aplicativos abertos.",
+            10f, textSecondary
+        ).apply { setPadding(0, dp(10), 0, 0) }, matchWidth())
+        return card.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+    }
+
+    private fun startLocalEngine() {
+        if (engineLoading || localEngine.isLoaded()) return
+        val cached = localEngine.isModelCached()
+        val internetAllowed = settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)
+        if (!cached && !internetAllowed) {
+            Toast.makeText(this, "Ative o acesso à Internet em Configurações para baixar o modelo inicial.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val available = StatFs(filesDir.absolutePath).availableBytes
+        if (!cached && available < 1_250_000_000L) {
+            Toast.makeText(this, "O primeiro download precisa de cerca de 1,25 GB livres. Libere espaço e tente novamente.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        engineLoading = true
+        renderScreen()
+        activityScope.launch {
+            try {
+                withContext(Dispatchers.IO) { localEngine.prepare() }
+                Toast.makeText(this@MainActivity, "Motor local pronto. Carregamento concluído.", Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, "Falha ao iniciar o motor: ${error.message ?: "erro desconhecido"}", Toast.LENGTH_LONG).show()
+            } finally {
+                engineLoading = false
+                renderScreen()
+            }
+        }
+    }
+
+    private fun stopLocalEngine() {
+        if (engineLoading || aiRequestRunning) {
+            Toast.makeText(this, "Aguarde a operação atual terminar.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        engineLoading = true
+        renderScreen()
+        activityScope.launch {
+            try {
+                withContext(Dispatchers.IO) { localEngine.unload() }
+                Toast.makeText(this@MainActivity, "Motor descarregado da memória.", Toast.LENGTH_SHORT).show()
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, "Não foi possível descarregar: ${error.message ?: "erro"}", Toast.LENGTH_LONG).show()
+            } finally {
+                engineLoading = false
+                renderScreen()
+            }
         }
     }
 
