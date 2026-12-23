@@ -67,6 +67,7 @@ internal class AgentToolClient(
 
     fun executeApprovedWrite(call: AgentToolCall): String = when (call.name) {
         "github_write_file" -> writeFile(call.arguments)
+        "github_write_files" -> writeFiles(call.arguments)
         "github_create_issue" -> createIssue(call.arguments)
         "github_create_repository" -> createRepository(call.arguments)
         "github_create_branch" -> createBranch(call.arguments)
@@ -91,6 +92,14 @@ internal class AgentToolClient(
                 val message = required(call.arguments, "message")
                 val content = required(call.arguments, "content")
                 "Repositório: $owner/$repo\nArquivo: $path\nBranch: $branch\nCommit: $message\n\nPrévia:\n${content.take(1800)}${if (content.length > 1800) "\n… conteúdo truncado na prévia" else ""}"
+            }
+            "github_write_files" -> {
+                val files = call.arguments.optJSONArray("files") ?: JSONArray()
+                val paths = (0 until minOf(files.length(), 10)).mapNotNull { files.optJSONObject(it)?.optString("path") }
+                "Criar um commit com " + files.length() + " arquivo(s) em " +
+                    required(call.arguments, "owner") + "/" + required(call.arguments, "repo") +
+                    " na branch " + required(call.arguments, "branch") + ".\nMensagem: " +
+                    required(call.arguments, "message") + "\nArquivos: " + paths.joinToString(", ")
             }
             "github_create_issue" -> {
                 val owner = required(call.arguments, "owner")
@@ -330,6 +339,71 @@ internal class AgentToolClient(
             append("Conteúdo:\n")
             append(String(decoded, Charsets.UTF_8))
         }.take(MAX_TOOL_OUTPUT_CHARS)
+    }
+
+    private fun writeFiles(args: JSONObject): String {
+        val owner = required(args, "owner")
+        val repo = required(args, "repo")
+        val branch = required(args, "branch")
+        require(branch.length <= 240 && !branch.startsWith("/") && !branch.endsWith("/") &&
+            !branch.contains("..") && !branch.contains("//") &&
+            branch.split("/").none { it.isBlank() || it.startsWith(".") || it.endsWith(".lock") } &&
+            branch.none { it.isWhitespace() || it in charArrayOf('~', '^', ':', '?', '*', '[', '\\') }) {
+            "Nome de branch inválido."
+        }
+        val message = required(args, "message").take(180)
+        val files = args.optJSONArray("files") ?: throw IllegalArgumentException("Informe a lista files.")
+        require(files.length() in 1..10) { "Envie de 1 a 10 arquivos por commit." }
+        val seen = mutableSetOf<String>()
+        var totalBytes = 0
+        val treeEntries = JSONArray()
+        val api = "https://api.github.com/repos/" + segment(owner) + "/" + segment(repo)
+        val branchPath = branch.split("/").joinToString("/") { segment(it) }
+        val baseRef = githubRequest("/repos/" + segment(owner) + "/" + segment(repo) + "/git/ref/heads/" + branchPath) as JSONObject
+        val baseSha = baseRef.optJSONObject("object")?.optString("sha").orEmpty()
+        require(baseSha.matches(Regex("[0-9a-fA-F]{40}"))) { "SHA da branch inválido." }
+        val baseCommit = githubRequest("/repos/" + segment(owner) + "/" + segment(repo) + "/git/commits/" + baseSha) as JSONObject
+        val baseTree = baseCommit.optJSONObject("tree")?.optString("sha").orEmpty()
+        require(baseTree.matches(Regex("[0-9a-fA-F]{40}"))) { "Árvore Git base inválida." }
+
+        for (index in 0 until files.length()) {
+            val item = files.optJSONObject(index) ?: throw IllegalArgumentException("Item " + index + " não é um objeto.")
+            val path = validatePath(required(item, "path"))
+            require(seen.add(path)) { "O caminho '" + path + "' foi informado mais de uma vez." }
+            val content = item.optString("content")
+            totalBytes += content.toByteArray(Charsets.UTF_8).size
+            require(totalBytes <= MAX_BATCH_BYTES) { "O conjunto ultrapassa 1,5 MB. Divida em commits menores." }
+            val blob = requestJson(
+                api + "/git/blobs",
+                "POST", token = githubToken(),
+                body = JSONObject().put("content", content).put("encoding", "utf-8")
+            )
+            val blobSha = blob.optString("sha")
+            require(blobSha.matches(Regex("[0-9a-fA-F]{40}"))) { "GitHub não retornou SHA válido para " + path + "." }
+            treeEntries.put(JSONObject().put("path", path).put("mode", "100644").put("type", "blob").put("sha", blobSha))
+        }
+
+        val tree = requestJson(
+            api + "/git/trees",
+            "POST", token = githubToken(),
+            body = JSONObject().put("base_tree", baseTree).put("tree", treeEntries)
+        )
+        val treeSha = tree.optString("sha")
+        require(treeSha.matches(Regex("[0-9a-fA-F]{40}"))) { "GitHub não retornou SHA válido para a árvore." }
+        val commit = requestJson(
+            api + "/git/commits",
+            "POST", token = githubToken(),
+            body = JSONObject().put("message", message).put("tree", treeSha).put("parents", JSONArray().put(baseSha))
+        )
+        val commitSha = commit.optString("sha")
+        require(commitSha.matches(Regex("[0-9a-fA-F]{40}"))) { "GitHub não retornou SHA válido para o commit." }
+        requestJson(
+            api + "/git/refs/heads/" + branchPath,
+            "PATCH", token = githubToken(),
+            body = JSONObject().put("sha", commitSha).put("force", false)
+        )
+        return "Commit criado com " + files.length() + " arquivo(s) em " + owner + "/" + repo +
+            " na branch " + branch + ". SHA: " + commitSha + ". Atualização sem force push."
     }
 
     private fun writeFile(args: JSONObject): String {
@@ -582,6 +656,7 @@ internal class AgentToolClient(
 
     private companion object {
         const val MAX_FILE_BYTES = 800_000
+        const val MAX_BATCH_BYTES = 1_500_000
         const val MAX_TOOL_OUTPUT_CHARS = 12_000
     }
 }
