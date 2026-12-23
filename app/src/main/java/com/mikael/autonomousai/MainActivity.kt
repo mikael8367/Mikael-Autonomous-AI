@@ -1429,7 +1429,7 @@ class MainActivity : Activity() {
             "⌘",
             "Conexão GitHub",
             if (githubTokenStore.hasToken()) "Token salvo e criptografado" else "GitHub ainda não conectado",
-            "O agente pode listar seus repositórios e branches, pesquisar repositórios, ler arquivos e consultar as últimas execuções do Actions. Também pode criar ou atualizar arquivos e abrir issues após sua aprovação."
+            "O agente pode pesquisar na web e no código do GitHub, listar repositórios, branches, arquivos, issues e pull requests, ler código e consultar execuções e jobs do Actions. Também pode criar ou atualizar arquivos e abrir issues após sua aprovação."
         ), matchWidth())
         content.addView(infoCard(
             "⌕",
@@ -1441,8 +1441,8 @@ class MainActivity : Activity() {
             setPadding(dp(2), dp(8), 0, dp(9))
         }, matchWidth())
         content.addView(infoCard("⌕", "Pesquisa web", "search_web", "Busca páginas, trechos relevantes e URLs para a IA resumir com fontes."), matchWidth())
-        content.addView(infoCard("▤", "Arquivos e repositórios", "GitHub leitura", "Lista repositórios, branches e diretórios, lê arquivos e consulta execuções do Actions."), matchWidth())
-        content.addView(infoCard("✎", "Programação no GitHub", "GitHub escrita com aprovação", "A IA pode propor um novo arquivo ou atualização. O aplicativo mostra o destino e uma prévia; o commit só acontece depois que você confirmar."), matchWidth())
+        content.addView(infoCard("▤", "Arquivos e repositórios", "GitHub leitura", "Pesquisa código, lista repositórios, branches, diretórios, issues e pull requests; lê arquivos e consulta execuções e jobs do Actions."), matchWidth())
+        content.addView(infoCard("✎", "Programação no GitHub", "GitHub escrita com aprovação", "A IA pode pesquisar arquivos e propor novos arquivos ou atualizações. O aplicativo mostra o destino e uma prévia; cada commit ou issue só acontece depois que você confirmar."), matchWidth())
         content.addView(settingsAction("Configurar tokens e Internet", true) {
             selectedTab = 4
             renderScreen()
