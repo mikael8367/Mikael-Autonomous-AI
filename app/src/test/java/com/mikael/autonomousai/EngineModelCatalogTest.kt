@@ -44,12 +44,71 @@ class EngineModelCatalogTest {
     }
 
     @Test
-    fun everyCatalogEntryMatchesTheActualOndeDownloadConfig() {
+    fun everyCatalogEntryHasAnExplicitConsistentDownloadContract() {
+        val expected = mapOf(
+            "smollm2-360m" to Triple(
+                "unsloth/SmolLM2-360M-Instruct-GGUF",
+                "SmolLM2-360M-Instruct-Q4_K_M.gguf",
+                "HuggingFaceTB/SmolLM2-360M-Instruct"
+            ),
+            "qwen25-0.5b" to Triple(
+                "mradermacher/Qwen2.5-0.5B-Instruct-GGUF",
+                "Qwen2.5-0.5B-Instruct.Q4_K_M.gguf",
+                "Qwen/Qwen2.5-0.5B-Instruct"
+            ),
+            "qwen25-coder-0.5b" to Triple(
+                "bartowski/Qwen2.5-Coder-0.5B-Instruct-GGUF",
+                "Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf",
+                "Qwen/Qwen2.5-Coder-0.5B-Instruct"
+            ),
+            "qwen3-0.6b" to Triple(
+                "bartowski/Qwen_Qwen3-0.6B-GGUF",
+                "Qwen_Qwen3-0.6B-Q4_K_M.gguf",
+                "Qwen/Qwen3-0.6B"
+            ),
+            "qwen3-1.7b" to Triple(
+                "bartowski/Qwen_Qwen3-1.7B-GGUF",
+                "Qwen_Qwen3-1.7B-Q4_K_M.gguf",
+                "Qwen/Qwen3-1.7B"
+            ),
+            "qwen3-4b" to Triple(
+                "bartowski/Qwen_Qwen3-4B-GGUF",
+                "Qwen_Qwen3-4B-Q4_K_M.gguf",
+                "Qwen/Qwen3-4B"
+            ),
+            "qwen3-8b" to Triple(
+                "bartowski/Qwen_Qwen3-8B-GGUF",
+                "Qwen_Qwen3-8B-Q4_K_M.gguf",
+                "Qwen/Qwen3-8B"
+            ),
+            "qwen3-14b" to Triple(
+                "bartowski/Qwen_Qwen3-14B-GGUF",
+                "Qwen_Qwen3-14B-Q4_K_M.gguf",
+                "Qwen/Qwen3-14B"
+            ),
+            "qwen3-32b" to Triple(
+                "bartowski/Qwen_Qwen3-32B-GGUF",
+                "Qwen_Qwen3-32B-Q4_K_M.gguf",
+                "Qwen/Qwen3-32B"
+            ),
+            "qwen25-1.5b" to Triple(
+                "bartowski/Qwen2.5-1.5B-Instruct-GGUF",
+                "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+                "Qwen/Qwen2.5-1.5B-Instruct"
+            ),
+            "qwen25-3b" to Triple(
+                "bartowski/Qwen2.5-3B-Instruct-GGUF",
+                "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+                "Qwen/Qwen2.5-3B-Instruct"
+            )
+        )
+
+        assertEquals(expected.keys, EngineModelCatalog.models.map { it.id }.toSet())
         EngineModelCatalog.models.forEach { model ->
-            val config = model.config()
-            assertEquals("Repository mismatch for ${model.id}", model.repositoryId, config.modelId)
-            assertTrue("GGUF file mismatch for ${model.id}", model.weightFileName in config.files)
-            assertEquals("Tokenizer mismatch for ${model.id}", model.tokenizerRepositoryId, config.tokModelId)
+            val contract = expected.getValue(model.id)
+            assertEquals("Repository mismatch for ${model.id}", contract.first, model.repositoryId)
+            assertEquals("File mismatch for ${model.id}", contract.second, model.weightFileName)
+            assertEquals("Tokenizer mismatch for ${model.id}", contract.third, model.tokenizerRepositoryId)
         }
     }
 
