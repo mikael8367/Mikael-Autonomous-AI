@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Requested APK build: rebuild the ARM64 inference library without dotprod.
+# Requested APK build: rebuild the ARM64 inference library for an older baseline CPU.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,17 +21,14 @@ command -v cargo >/dev/null
 command -v rustup >/dev/null
 command -v cargo-ndk >/dev/null
 
-# The crash log points to Candle's ARM dot-product kernel. Force a baseline
-# ARM64 build so this library never emits SDOT for devices without FEAT_DotProd.
-# Pin rustup and cargo to the same stable toolchain installed by CI; otherwise
-# the target can be added to one toolchain while cargo invokes another.
 export RUSTUP_TOOLCHAIN=stable
 rustup toolchain install stable --profile minimal --target "$TARGET"
 rustup target add --toolchain stable "$TARGET"
 rustup target list --toolchain stable --installed | grep -Fx "$TARGET"
-# RUSTFLAGS is inherited by every Cargo dependency, including Candle and the
-# vendored Mistral stack. This target build is ARM64-only.
-export RUSTFLAGS="-C target-feature=-dotprod"
+
+# Cortex-A53 is a conservative ARMv8-A baseline and does not implement FEAT_DotProd.
+# Apply both the CPU baseline and explicit feature disable to every Cargo dependency.
+export RUSTFLAGS="-C target-cpu=cortex-a53 -C target-feature=-dotprod"
 FILTER_ABI="$ABI" "$ONDE_ROOT/sdk/kotlin/scripts/build-android.sh"
 
 if [[ ! -s "$SOURCE" ]]; then
@@ -46,11 +43,22 @@ if [[ -z "$OBJDUMP" ]]; then
   echo "llvm-objdump was not found in the Android NDK." >&2
   exit 1
 fi
-if "$OBJDUMP" -d "$DEST" | grep -E '(^|[[:space:]])sdot([[:space:]]|$)' >/dev/null; then
-  echo "The rebuilt libonde.so still contains SDOT instructions; refusing to package it." >&2
+
+# Inspect actual decoded instruction mnemonics and print evidence on failure.
+SDOT_LINES="$("$OBJDUMP" -d --no-show-raw-insn "$DEST" | awk '
+  /^[[:space:]]*[0-9a-f]+:/ {
+    line=$0
+    sub(/^[[:space:]]*[0-9a-f]+:[[:space:]]*/, "", line)
+    mnemonic=line
+    sub(/[[:space:]].*$/, "", mnemonic)
+    if (mnemonic == "sdot") print $0
+  }')"
+if [[ -n "$SDOT_LINES" ]]; then
+  echo "The rebuilt libonde.so contains decoded SDOT instructions; refusing to package it:" >&2
+  printf '%s\n' "$SDOT_LINES" | head -40 >&2
   exit 1
 fi
 
 echo "Onde ARM64 baseline library installed:"
 sha256sum "$DEST"
-echo "Verified: no SDOT instructions found in the rebuilt ARM64 library."
+echo "Verified: no decoded SDOT instructions found in the rebuilt ARM64 library."
