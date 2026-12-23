@@ -480,7 +480,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(42), dp(42)))
         outer.addView(composer, matchWidth())
         outer.addView(label(
-            "O envio para modelos de IA será ativado ao conectar um provedor.",
+            "Ferramentas ativas: pesquisa web e GitHub. Alterações no GitHub pedem sua aprovação.",
             10f, textSecondary
         ).apply {
             gravity = Gravity.CENTER
@@ -1214,7 +1214,7 @@ class MainActivity : Activity() {
             "⌘",
             "Token de acesso pessoal",
             if (githubTokenStore.hasToken()) "Token salvo com criptografia" else "GitHub ainda não conectado",
-            "Cole seu Personal Access Token (PAT). Ele será criptografado com uma chave do Android Keystore e não será exibido novamente."
+            "Cole seu Personal Access Token (PAT). Ele será criptografado com uma chave do Android Keystore. Para ler arquivos, use Contents: read; para gravar, Contents: read and write. Issues: write é necessário para criar issues."
         ), matchWidth())
 
         val tokenInput = EditText(this).apply {
@@ -1297,6 +1297,71 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
             ).apply { bottomMargin = dp(15) })
         }
+
+        content.addView(label("PESQUISA NA WEB", 11f, Color.rgb(190, 181, 255), true).apply {
+            setPadding(dp(2), dp(12), 0, dp(9))
+        }, matchWidth())
+        content.addView(infoCard(
+            "⌕",
+            "Chave da Exa Search",
+            if (exaApiKeyStore.hasKey()) "Chave salva com criptografia" else "Pesquisa web ainda não configurada",
+            "A pesquisa usa a API da Exa para encontrar páginas e trechos relevantes. Crie uma chave no painel da Exa e cole abaixo. O serviço pode consumir créditos ou ter custos após os créditos gratuitos."
+        ), matchWidth())
+        val exaInput = EditText(this).apply {
+            hint = "Cole sua chave da Exa"
+            setHintTextColor(textSecondary)
+            setTextColor(textPrimary)
+            textSize = 13f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = rounded(surfaceRaised, 13f, border)
+        }
+        content.addView(exaInput, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+        ).apply { bottomMargin = dp(8) })
+        content.addView(settingsAction("Salvar chave da Exa com segurança", true) {
+            val key = exaInput.text.toString().trim()
+            if (key.isBlank()) {
+                Toast.makeText(this, "Cole a chave da Exa antes de salvar.", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    exaApiKeyStore.save(key)
+                    exaInput.text?.clear()
+                    Toast.makeText(this, "Chave da Exa criptografada e salva neste aparelho.", Toast.LENGTH_LONG).show()
+                    renderScreen()
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Não foi possível proteger a chave da Exa neste aparelho.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+        ).apply { bottomMargin = dp(8) })
+        if (exaApiKeyStore.hasKey()) {
+            content.addView(settingsAction("Remover chave da Exa", false) {
+                AlertDialog.Builder(this)
+                    .setTitle("Remover chave da Exa?")
+                    .setMessage("A chave criptografada será apagada deste aparelho.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Remover") { _, _ ->
+                        exaApiKeyStore.clear()
+                        Toast.makeText(this, "Chave da Exa removida.", Toast.LENGTH_SHORT).show()
+                        renderScreen()
+                    }
+                    .show()
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+            ).apply { bottomMargin = dp(8) })
+        }
+        content.addView(settingsAction("Abrir painel de chaves da Exa", false) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dashboard.exa.ai/api-keys")))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Não foi possível abrir o painel da Exa.", Toast.LENGTH_SHORT).show()
+            }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+        ).apply { bottomMargin = dp(14) })
 
         content.addView(label("INTERNET E PESQUISA", 11f, Color.rgb(190, 181, 255), true).apply {
             setPadding(dp(2), dp(12), 0, dp(9))
