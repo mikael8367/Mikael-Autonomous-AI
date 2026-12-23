@@ -809,7 +809,12 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
         ).apply { bottomMargin = dp(8) })
 
-        val testToken = settingsAction("Testar conexão com GitHub", false) {
+        lateinit var testToken: TextView
+        testToken = settingsAction("Testar conexão com GitHub", false) {
+            if (!settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)) {
+                Toast.makeText(this, "Ative o acesso à Internet nas configurações primeiro.", Toast.LENGTH_SHORT).show()
+                return@settingsAction
+            }
             val token = try { githubTokenStore.read() } catch (_: Exception) { null }
             if (token.isNullOrBlank()) {
                 Toast.makeText(this, "Salve um token primeiro.", Toast.LENGTH_SHORT).show()
@@ -819,14 +824,14 @@ class MainActivity : Activity() {
                 Thread {
                     val result = try {
                         val account = GitHubApiClient.validateToken(token)
-                        Pair("Conectado como @${account.login}", true)
+                        "Conectado como @${account.login}"
                     } catch (error: Exception) {
-                        Pair(error.message ?: "Falha ao conectar ao GitHub.", false)
+                        error.message ?: "Falha ao conectar ao GitHub."
                     }
                     runOnUiThread {
                         testToken.isEnabled = true
                         testToken.text = "Testar conexão com GitHub"
-                        Toast.makeText(this, result.first, Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, result, Toast.LENGTH_LONG).show()
                     }
                 }.start()
             }
