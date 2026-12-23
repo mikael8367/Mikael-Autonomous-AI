@@ -54,6 +54,7 @@ jobs:
       - name: Run unit tests
         run: gradle --no-daemon clean testDebugUnitTest --stacktrace
 
+      # This run is explicitly requested by the user; keep APK generation gated.
       - name: Build debug APK (only when explicitly requested)
         if: >-
           (github.event_name == 'push' &&
