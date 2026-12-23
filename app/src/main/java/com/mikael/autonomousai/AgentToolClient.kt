@@ -3,10 +3,12 @@ package com.mikael.autonomousai
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Allowlisted network tools for the local agent.
@@ -16,6 +18,13 @@ internal class AgentToolClient(
     private val githubTokenStore: GitHubTokenStore,
     private val exaApiKeyStore: ExaApiKeyStore
 ) {
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
     fun executeRead(call: AgentToolCall): String = when (call.name) {
         "search_web" -> searchWeb(required(call.arguments, "query"))
         "github_list_repositories" -> listRepositories()
@@ -600,32 +609,30 @@ internal class AgentToolClient(
         headers: Map<String, String> = emptyMap(),
         body: JSONObject? = null
     ): RawResponse {
-        val connection = (URL(url).openConnection() as HttpURLConnection)
-        try {
-            connection.requestMethod = method
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 25_000
-            connection.setRequestProperty(
-                "Accept",
-                if (url.contains("api.github.com")) "application/vnd.github+json" else "application/json"
-            )
-            connection.setRequestProperty("User-Agent", "Mikael-Autonomous-AI")
-            if (url.contains("api.github.com")) {
-                connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
-            }
-            headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-            }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            return RawResponse(status, text)
-        } finally {
-            connection.disconnect()
+        val isGitHub = url.contains("api.github.com")
+        val requestBuilder = Request.Builder()
+            .url(url)
+            .header("Accept", if (isGitHub) "application/vnd.github+json" else "application/json")
+            .header("User-Agent", "Mikael-Autonomous-AI")
+        if (isGitHub) {
+            requestBuilder.header("X-GitHub-Api-Version", "2022-11-28")
+            if (token != null) requestBuilder.header("Authorization", "Bearer $token")
+        }
+        headers.forEach { (name, value) -> requestBuilder.header(name, value) }
+
+        val jsonBody = body?.toString()?.toRequestBody(JSON_MEDIA_TYPE)
+        val request = when (method.uppercase()) {
+            "GET" -> requestBuilder.get().build()
+            "HEAD" -> requestBuilder.head().build()
+            "POST" -> requestBuilder.post(jsonBody ?: ByteArray(0).toRequestBody(JSON_MEDIA_TYPE)).build()
+            "PUT" -> requestBuilder.put(jsonBody ?: ByteArray(0).toRequestBody(JSON_MEDIA_TYPE)).build()
+            "PATCH" -> requestBuilder.patch(jsonBody ?: ByteArray(0).toRequestBody(JSON_MEDIA_TYPE)).build()
+            "DELETE" -> if (jsonBody != null) requestBuilder.delete(jsonBody).build() else requestBuilder.delete().build()
+            else -> requestBuilder.method(method.uppercase(), jsonBody).build()
+        }
+
+        return httpClient.newCall(request).execute().use { response ->
+            RawResponse(response.code, response.body?.string().orEmpty())
         }
     }
 
@@ -665,6 +672,7 @@ internal class AgentToolClient(
     private fun segment(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     private companion object {
+        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         const val MAX_FILE_BYTES = 800_000
         const val MAX_BATCH_BYTES = 1_500_000
         const val MAX_TOOL_OUTPUT_CHARS = 12_000
