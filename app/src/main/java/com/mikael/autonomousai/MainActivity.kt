@@ -1281,19 +1281,32 @@ class MainActivity : Activity() {
             } else {
                 testToken.isEnabled = false
                 testToken.text = "Testando conexão..."
-                Thread {
-                    val result = try {
-                        val account = GitHubApiClient.validateToken(token)
-                        "Conectado como @${account.login}"
+                activityScope.launch {
+                    try {
+                        val result = withContext(Dispatchers.IO) {
+                            val account = GitHubApiClient.validateToken(token)
+                            "Conectado como @${account.login}"
+                        }
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this@MainActivity, result, Toast.LENGTH_LONG).show()
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (error: Exception) {
-                        error.message ?: "Falha ao conectar ao GitHub."
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                error.message ?: "Falha ao conectar ao GitHub.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    } finally {
+                        if (!isFinishing && !isDestroyed) {
+                            testToken.isEnabled = true
+                            testToken.text = "Testar conexão com GitHub"
+                        }
                     }
-                    runOnUiThread {
-                        testToken.isEnabled = true
-                        testToken.text = "Testar conexão com GitHub"
-                        Toast.makeText(this, result, Toast.LENGTH_LONG).show()
-                    }
-                }.start()
+                }
             }
         }
         content.addView(testToken, LinearLayout.LayoutParams(
