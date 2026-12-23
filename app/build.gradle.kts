@@ -2,9 +2,11 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
 android {
     namespace = "com.mikael.autonomousai"
     compileSdk = 35
+
     defaultConfig {
         applicationId = "com.mikael.autonomousai"
         minSdk = 23
@@ -12,6 +14,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -21,9 +24,21 @@ android {
             isMinifyEnabled = false
         }
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
 }
