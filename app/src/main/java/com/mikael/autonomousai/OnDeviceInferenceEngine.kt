@@ -70,7 +70,7 @@ internal class OnDeviceInferenceEngine(context: Context) {
         return File(cacheRoot, folderName)
     }
 
-    private fun ensureModelLoaded(model: EngineModel): Double {
+    private suspend fun ensureModelLoaded(model: EngineModel): Double {
         if (loaded && activeModelId == model.id) return 0.0
 
         if (loaded && activeModelId != model.id) {
@@ -80,22 +80,15 @@ internal class OnDeviceInferenceEngine(context: Context) {
             activeConversationId = null
         }
 
-        val elapsed = runBlockingLoad(model)
+        val elapsed = engine.loadModel(
+            config = model.config(),
+            systemPrompt = SYSTEM_PROMPT,
+            sampling = OndeSampling.mobile()
+        )
         loaded = true
         activeModelId = model.id
         activeConversationId = null
         return elapsed
-    }
-
-    private fun runBlockingLoad(model: EngineModel): Double {
-        // This method is called only from a suspend function while holding mutex.
-        return kotlinx.coroutines.runBlocking {
-            engine.loadModel(
-                config = model.config(),
-                systemPrompt = SYSTEM_PROMPT,
-                sampling = OndeSampling.mobile()
-            )
-        }
     }
 
     suspend fun prepare(modelId: String): Double = mutex.withLock {
