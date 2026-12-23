@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Requested APK build: rebuild the ARM64 inference library without dotprod.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
