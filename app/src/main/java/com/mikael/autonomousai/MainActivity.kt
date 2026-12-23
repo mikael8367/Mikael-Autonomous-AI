@@ -499,7 +499,7 @@ class MainActivity : Activity() {
         val modelAlreadyLoaded = localEngine.isLoaded() && localEngine.loadedModelId() == selectedModel.id
         val needsLoad = !modelAlreadyLoaded
 
-        if (needsLoad && !cached) {
+        if (content.isNotBlank() && needsLoad && !cached) {
             if (!settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)) {
                 Toast.makeText(this, "Ative a Internet em Configurações para baixar este modelo.", Toast.LENGTH_LONG).show()
                 return
@@ -723,11 +723,12 @@ class MainActivity : Activity() {
         ))
         if (engineLoadingModelId == model.id) {
             engineDownloadProgressView = progress
-            engineDownloadStatusView = label(
+            val statusView = label(
                 if (cached) "Modelo baixado • carregando na RAM..." else "Preparando download...",
                 10f, textSecondary
             ).apply { setPadding(0, dp(5), 0, dp(3)) }
-            card.addView(engineDownloadStatusView, matchWidth())
+            engineDownloadStatusView = statusView
+            card.addView(statusView, matchWidth())
         } else {
             val status = when {
                 loaded -> "Ativo na memória"
