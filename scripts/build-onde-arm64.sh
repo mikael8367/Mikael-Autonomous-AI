@@ -27,6 +27,7 @@ rustup target add --toolchain stable "$TARGET"
 rustup target list --toolchain stable --installed | grep -Fx "$TARGET"
 
 # Cortex-A53 is a conservative ARMv8-A baseline and does not implement FEAT_DotProd.
+# This build is specifically intended for older ARM64 Android devices such as the A12.
 # Apply both the CPU baseline and explicit feature disable to every Cargo dependency.
 export RUSTFLAGS="-C target-cpu=cortex-a53 -C target-feature=-dotprod"
 FILTER_ABI="$ABI" "$ONDE_ROOT/sdk/kotlin/scripts/build-android.sh"
