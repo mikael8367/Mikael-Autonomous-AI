@@ -888,17 +888,14 @@ class MainActivity : Activity() {
 
     private fun selectLocalModel(model: LocalModel) {
         if (!isModelInstalled(model)) {
-            Toast.makeText(this, "Baixe o modelo antes de selecioná-lo.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Baixe o arquivo antes de selecioná-lo.", Toast.LENGTH_SHORT).show()
             return
         }
-        selectedLocalModelId = model.id
-        modelLabel = model.name
-        preferences.edit()
-            .putString(KEY_SELECTED_MODEL_ID, model.id)
-            .putString(KEY_SELECTED_MODEL_LABEL, modelLabel)
-            .apply()
-        Toast.makeText(this, "Arquivo marcado. O motor Onde ainda utiliza o modelo que ele próprio gerencia.", Toast.LENGTH_LONG).show()
-        renderScreen()
+        Toast.makeText(
+            this,
+            "Este arquivo está guardado, mas ainda não pode ser carregado pelo motor Onde. O chat continua usando Qwen 3 0.6B.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun confirmRemoveModel(model: LocalModel) {
