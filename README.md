@@ -66,10 +66,15 @@ Ferramentas de leitura:
 - Consultar as últimas execuções e os jobs de cada execução do GitHub Actions.
 
 Ferramentas de escrita:
-- Criar ou atualizar um arquivo pelo endpoint de conteúdo do GitHub.
-- Criar uma issue.
-- Cada escrita exige confirmação no aplicativo, mostrando o repositório, caminho, branch, mensagem de commit e uma prévia do conteúdo.
-- O aplicativo não oferece ferramentas para apagar arquivos/repositórios/branches, criar branches ou fazer force push. Sem branch explícita, a API do GitHub usa a branch padrão do repositório.
+- Criar repositórios na conta conectada.
+- Criar branches a partir de uma branch existente.
+- Criar e mesclar pull requests (merge, squash ou rebase).
+- Criar issues e publicar comentários em issues/pull requests.
+- Criar ou atualizar arquivos e registrar commits.
+- Disparar workflows por `workflow_dispatch`, reexecutar e cancelar execuções do Actions.
+- Excluir arquivos e branches secundárias, sempre após confirmação; a branch padrão é protegida.
+- Todas as ações de escrita, merge, execução/cancelamento de workflows e exclusões exibem uma confirmação com os detalhes antes da chamada à API.
+- Não há ferramenta para excluir repositórios, fazer force push ou alterar permissões do GitHub.
 
 ### Permissões do token GitHub
 Prefira um fine-grained PAT limitado aos repositórios que a IA precisa acessar:
@@ -88,7 +93,7 @@ O token e a chave Exa são lidos somente pelos clientes de ferramenta e nunca s�
 - O modelo local Qwen 3 0.6B precisa produzir uma chamada no formato JSON definido pelo aplicativo. Por ser um modelo pequeno, ele pode não seguir o protocolo corretamente em todas as solicitações; nesses casos, reformule a tarefa ou escolha um modelo local maior se o aparelho suportar.
 - O aplicativo grava um arquivo por chamada. Projetos com vários arquivos exigem várias confirmações.
 - O conteúdo de anexos ainda não é lido automaticamente pelo modelo.
-- Ainda não há execução de código arbitrário dentro do Android, abertura genérica de qualquer URL, criação de branches ou criação/merge de pull requests.
+- Ainda não há execução de código arbitrário dentro do Android nem suporte a todas as operações administrativas do GitHub (por exemplo, excluir repositórios, alterar permissões, administrar colaboradores ou configurar secrets).
 
 ## Estado atual
 
@@ -132,4 +137,4 @@ Na aba **Configurações**:
 - É possível testar a autenticação com `GET https://api.github.com/user` e remover o token localmente. Remover do app não revoga o token no GitHub.
 - A opção **Permitir acesso à Internet** registra a preferência para os recursos online do agente. O app declara a permissão Android `INTERNET` e usa a conexão Wi-Fi/dados móveis do dispositivo.
 
-**Limitação atual:** o agente já executa as ferramentas de pesquisa web e GitHub descritas acima quando Internet e credenciais estão configuradas. Anexos ainda não são lidos pelo modelo. Não há execução de código arbitrário no aparelho, criação de branches, exclusão de arquivos, merge de pull requests ou execução remota de comandos. Crie um PAT com o menor conjunto de permissões necessário e nunca cole o token em conversas ou issues públicas.
+**Limitação atual:** o agente executa as operações explicitamente listadas quando Internet, token e escopos adequados estão configurados. Anexos ainda não são lidos pelo modelo. Não há execução de código arbitrário no aparelho, exclusão de repositórios, alteração de permissões, administração de colaboradores ou configuração de secrets. Crie um PAT com o menor conjunto de permissões necessário e nunca cole o token em conversas ou issues públicas.
