@@ -679,22 +679,32 @@ class MainActivity : Activity() {
                 continuation.resume(false)
                 return@suspendCancellableCoroutine
             }
+            val actionLabel = when (toolName) {
+                "github_write_file" -> "gravar/atualizar arquivo"
+                "github_create_issue" -> "criar issue"
+                "github_create_repository" -> "criar repositório"
+                "github_create_branch" -> "criar branch"
+                "github_create_pull_request" -> "abrir pull request"
+                "github_merge_pull_request" -> "mesclar pull request"
+                "github_comment_issue" -> "publicar comentário"
+                "github_dispatch_workflow" -> "disparar workflow"
+                "github_rerun_workflow" -> "reexecutar workflow"
+                "github_cancel_workflow" -> "cancelar workflow"
+                "github_delete_file" -> "EXCLUIR arquivo"
+                "github_delete_branch" -> "EXCLUIR branch"
+                else -> "executar ação no GitHub"
+            }
             val dialog = AlertDialog.Builder(this)
-                .setTitle(
-                    if (toolName == "github_write_file") "A IA quer gravar um arquivo no GitHub"
-                    else "A IA quer criar uma issue no GitHub"
-                )
+                .setTitle("A IA quer $actionLabel")
                 .setMessage(
                     preview + System.lineSeparator() + System.lineSeparator() +
-                        "Esta ação fará um commit ou criará uma issue na sua conta. Só será executada depois da sua aprovação."
+                        "Esta operação será enviada ao GitHub somente depois da sua aprovação. Confira os detalhes antes de continuar."
                 )
                 .setCancelable(false)
                 .setNegativeButton("Cancelar") { _, _ ->
                     if (continuation.isActive) continuation.resume(false)
                 }
-                .setPositiveButton(
-                    if (toolName == "github_write_file") "Confirmar commit" else "Criar issue"
-                ) { _, _ ->
+                .setPositiveButton("Confirmar ação") { _, _ ->
                     if (continuation.isActive) continuation.resume(true)
                 }
                 .create()
