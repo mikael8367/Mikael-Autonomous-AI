@@ -70,8 +70,7 @@ class MainActivity : Activity() {
     private var currentConversationId = ""
     private var selectedAttachmentName: String? = null
     private var selectedAttachmentUri: Uri? = null
-    private var modelLabel = "Automático"
-    private var selectedLocalModelId: String? = null
+    private var modelLabel = "Qwen 3 0.6B"
     private val downloadManager by lazy { getSystemService(DOWNLOAD_SERVICE) as DownloadManager }
     private val modelPreferences by lazy { getSharedPreferences("mikael_local_models", MODE_PRIVATE) }
     private val preferences by lazy { getSharedPreferences("mikael_chat_store", MODE_PRIVATE) }
@@ -91,8 +90,7 @@ class MainActivity : Activity() {
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
         window.decorView.systemUiVisibility = 0
-        modelLabel = preferences.getString(KEY_SELECTED_MODEL_LABEL, "Automático") ?: "Automático"
-        selectedLocalModelId = preferences.getString(KEY_SELECTED_MODEL_ID, null)
+        modelLabel = "Qwen 3 0.6B"
         loadConversations()
         currentConversationId = savedInstanceState?.getString(STATE_CONVERSATION_ID)
             ?: preferences.getString(KEY_CURRENT_CONVERSATION, null).orEmpty()
@@ -525,7 +523,7 @@ class MainActivity : Activity() {
                 val answer = withContext(Dispatchers.IO) {
                     localEngine.chat(conversation.id, content, conversation.messages.dropLast(2).takeLast(12).map { it.role to it.text.takeLast(1500) })
                 }
-                modelLabel = "Onde local"
+                modelLabel = "Qwen 3 0.6B"
                 preferences.edit().putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
                 assistantMessage.text = if (attachment != null) {
                     "$answer\n\nObservação: o arquivo '$attachment' foi anexado, mas ainda não foi lido pelo motor."
@@ -748,8 +746,8 @@ class MainActivity : Activity() {
         }
         if (isModelInstalled(model)) {
             actions.addView(modelAction(
-                if (selectedLocalModelId == model.id) "Selecionado" else "Selecionar",
-                selectedLocalModelId == model.id
+                "Não usado pelo motor",
+                false
             ) { selectLocalModel(model) }, LinearLayout.LayoutParams(0, dp(42), 1f))
             actions.addView(modelAction("Remover", false) {
                 confirmRemoveModel(model)
@@ -916,14 +914,6 @@ class MainActivity : Activity() {
             return
         }
         modelPreferences.edit().remove("download_${model.id}").apply()
-        if (selectedLocalModelId == model.id) {
-            selectedLocalModelId = null
-            modelLabel = "Automático"
-            preferences.edit()
-                .remove(KEY_SELECTED_MODEL_ID)
-                .putString(KEY_SELECTED_MODEL_LABEL, modelLabel)
-                .apply()
-        }
         Toast.makeText(this, "Modelo removido.", Toast.LENGTH_SHORT).show()
         renderScreen()
     }
@@ -1322,7 +1312,6 @@ class MainActivity : Activity() {
         const val STATE_CONVERSATION_ID = "state_conversation_id"
         const val KEY_CONVERSATIONS = "conversations_json"
         const val KEY_CURRENT_CONVERSATION = "current_conversation"
-        const val KEY_SELECTED_MODEL_ID = "selected_local_model_id"
         const val KEY_SELECTED_MODEL_LABEL = "selected_local_model_label"
         const val KEY_INTERNET_ENABLED = "internet_access_enabled"
         const val REQUEST_ATTACHMENT = 4102
