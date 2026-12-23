@@ -60,3 +60,14 @@ Para executar os testes unitários:
     gradle :app:testDebugUnitTest
 
 O repositório ainda não inclui Gradle Wrapper; por isso, a compilação local requer Gradle instalado. O workflow do GitHub instala Gradle 8.9 automaticamente.
+
+
+## Configurações, GitHub e Internet
+
+Na aba **Configurações**:
+- O usuário pode salvar um GitHub Personal Access Token (PAT).
+- O token é criptografado com AES-GCM e uma chave não exportável do Android Keystore; não é salvo em texto puro nas preferências.
+- É possível testar a autenticação com `GET https://api.github.com/user` e remover o token localmente. Remover do app não revoga o token no GitHub.
+- A opção **Permitir acesso à Internet** registra a preferência para os recursos online do agente. O app declara a permissão Android `INTERNET` e usa a conexão Wi-Fi/dados móveis do dispositivo.
+
+**Limitação atual:** a tela e o armazenamento seguro estão implementados, assim como o teste de autenticação do GitHub. A IA ainda não está conectada a ferramentas de repositório nem a um mecanismo de pesquisa web; essa integração do agente é uma etapa posterior. Crie um PAT com o menor conjunto de permissões necessário e nunca cole o token em conversas ou issues públicas.
