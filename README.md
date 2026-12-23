@@ -46,6 +46,46 @@ Modelos incluídos:
 
 Apenas um modelo fica carregado na RAM por vez. Outros modelos baixados permanecem em cache até a desinstalação do aplicativo ou limpeza dos dados. Modelos acima da RAM estimada do aparelho exibem um aviso antes de permitir a tentativa de carregamento. Os arquivos GGUF antigos do catálogo manual permanecem preservados, mas ainda não são carregados pelo motor Onde.
 
+## Agente com ferramentas (GitHub e pesquisa web)
+
+O chat local agora tem um protocolo de ferramentas com uma lista permitida de ações. O modelo pode solicitar uma ferramenta; o aplicativo valida os argumentos e executa a operação fora do contexto do modelo.
+
+### Pesquisa na web
+- Usa a API Exa Search para retornar páginas, trechos e URLs.
+- A chave Exa é inserida na aba Configurações e criptografada com Android Keystore.
+- A pesquisa só funciona com Internet ativada e uma chave válida.
+- A API pode consumir créditos e gerar custos depois dos créditos disponibilizados pela Exa. Confira o painel antes de habilitar qualquer plano pago.
+
+### GitHub
+Ferramentas de leitura:
+- Listar repositórios da conta conectada e pesquisar repositórios.
+- Consultar detalhes do repositório e listar branches.
+- Listar arquivos de um diretório e ler arquivos de texto.
+- Consultar as últimas execuções do GitHub Actions.
+
+Ferramentas de escrita:
+- Criar ou atualizar um arquivo pelo endpoint de conteúdo do GitHub.
+- Criar uma issue.
+- Cada escrita exige confirmação no aplicativo, mostrando o repositório, caminho, branch, mensagem de commit e uma prévia do conteúdo.
+- O aplicativo não oferece ferramentas para apagar arquivos/repositórios/branches, criar branches ou fazer force push. Sem branch explícita, a API do GitHub usa a branch padrão do repositório.
+
+### Permissões do token GitHub
+Prefira um fine-grained PAT limitado aos repositórios que a IA precisa acessar:
+- Metadata: read.
+- Contents: read para consultar arquivos; Contents: read and write para commits.
+- Issues: write para criar issues.
+- Actions: read para consultar execuções do Actions.
+- Workflows: write adicionalmente, caso queira alterar arquivos em `.github/workflows`.
+
+O token e a chave Exa são lidos somente pelos clientes de ferramenta e nunca são inseridos no prompt do modelo. Não cole segredos na conversa.
+
+### Limites atuais
+- O agente processa no máximo quatro chamadas de ferramentas por mensagem.
+- O modelo local Qwen 3 0.6B precisa produzir uma chamada no formato JSON definido pelo aplicativo. Por ser um modelo pequeno, ele pode não seguir o protocolo corretamente em todas as solicitações; nesses casos, reformule a tarefa ou escolha um modelo local maior se o aparelho suportar.
+- O aplicativo grava um arquivo por chamada. Projetos com vários arquivos exigem várias confirmações.
+- O conteúdo de anexos ainda não é lido automaticamente pelo modelo.
+- Ainda não há execução de código arbitrário dentro do Android, abertura genérica de qualquer URL, criação de branches ou criação/merge de pull requests.
+
 ## Estado atual
 
 - Estrutura Android nativa em Kotlin.
