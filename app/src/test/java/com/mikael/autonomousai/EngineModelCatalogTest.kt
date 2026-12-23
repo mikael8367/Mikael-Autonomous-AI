@@ -42,8 +42,6 @@ class EngineModelCatalogTest {
         }
         assertFalse(EngineModelCatalog.find("not-a-real-model") != null)
     }
-}
-
 
     @Test
     fun compactModelsUseTheExpectedGgufRepositoriesAndFiles() {
@@ -62,3 +60,4 @@ class EngineModelCatalogTest {
         assertEquals("Qwen/Qwen2.5-Coder-0.5B-Instruct", coder.config().tokModelId)
         assertTrue(coder.recommendedForGalaxyA12)
     }
+}
