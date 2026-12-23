@@ -2,6 +2,7 @@ package com.mikael.autonomousai
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.content.Intent
 import android.database.Cursor
 import android.graphics.Color
@@ -9,6 +10,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.StatFs
+import android.os.Environment
 import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
@@ -22,6 +25,7 @@ import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.io.File
 
 private data class ChatMessage(
     val role: String,
@@ -51,14 +55,17 @@ class MainActivity : Activity() {
     private lateinit var screenHost: FrameLayout
     private lateinit var navigationButtons: List<TextView>
     private lateinit var messageInput: EditText
-    private val tabLabels = listOf("Conversar", "Tarefas", "GitHub", "Ajustes")
-    private val tabIcons = listOf("✧", "◷", "⌘", "⚙")
+    private val tabLabels = listOf("Conversar", "Modelos", "Tarefas", "GitHub", "Ajustes")
+    private val tabIcons = listOf("✧", "▣", "◷", "⌘", "⚙")
     private val conversations = mutableListOf<ChatConversation>()
     private var selectedTab = 0
     private var currentConversationId = ""
     private var selectedAttachmentName: String? = null
     private var selectedAttachmentUri: Uri? = null
     private var modelLabel = "Automático"
+    private var selectedLocalModelId: String? = null
+    private val downloadManager by lazy { getSystemService(DOWNLOAD_SERVICE) as DownloadManager }
+    private val modelPreferences by lazy { getSharedPreferences("mikael_local_models", MODE_PRIVATE) }
     private val preferences by lazy { getSharedPreferences("mikael_chat_store", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +77,8 @@ class MainActivity : Activity() {
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
         window.decorView.systemUiVisibility = 0
+        modelLabel = preferences.getString(KEY_SELECTED_MODEL_LABEL, "Automático") ?: "Automático"
+        selectedLocalModelId = preferences.getString(KEY_SELECTED_MODEL_ID, null)
         loadConversations()
         currentConversationId = savedInstanceState?.getString(STATE_CONVERSATION_ID)
             ?: preferences.getString(KEY_CURRENT_CONVERSATION, null).orEmpty()
@@ -138,14 +147,15 @@ class MainActivity : Activity() {
         screenHost.removeAllViews()
         val screen = when (selectedTab) {
             0 -> buildChatScreen()
-            1 -> buildPlaceholderScreen(
+            1 -> buildModelsScreen()
+            2 -> buildPlaceholderScreen(
                 "Tarefas",
                 "Acompanhe o que o agente estiver executando.",
                 "Sua central de tarefas",
                 "Quando a execução autônoma for implementada, as tarefas, etapas e resultados aparecerão aqui.",
                 "◷"
             )
-            2 -> buildPlaceholderScreen(
+            3 -> buildPlaceholderScreen(
                 "GitHub",
                 "Seus repositórios em um só lugar.",
                 "Conecte seu GitHub",
@@ -249,7 +259,8 @@ class MainActivity : Activity() {
         bar.addView(chip, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)
         ))
-        val status = label("  •  Ainda sem provedor conectado", 10f, textSecondary)
+        val statusText = if (selectedLocalModelId != null) "  •  Modelo baixado; motor local pendente" else "  •  Ainda sem provedor conectado"
+        val status = label(statusText, 10f, textSecondary)
         bar.addView(status, LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
         ))
@@ -481,13 +492,16 @@ class MainActivity : Activity() {
     private fun showModelPicker() {
         AlertDialog.Builder(this)
             .setTitle("Modelo de IA")
-            .setItems(arrayOf("Automático (padrão)", "Configurar provedor")) { _, which ->
-                if (which == 0) {
-                    modelLabel = "Automático"
-                    renderScreen()
-                } else {
-                    selectedTab = 3
-                    renderScreen()
+            .setItems(arrayOf("Gerenciar modelos locais", "Automático (padrão)", "Configurar provedor")) { _, which ->
+                when (which) {
+                    0 -> { selectedTab = 1; renderScreen() }
+                    1 -> {
+                        modelLabel = "Automático"
+                        selectedLocalModelId = null
+                        preferences.edit().remove(KEY_SELECTED_MODEL_ID).putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
+                        renderScreen()
+                    }
+                    else -> { selectedTab = 4; renderScreen() }
                 }
             }
             .setNegativeButton("Cancelar", null)
@@ -504,6 +518,247 @@ class MainActivity : Activity() {
         renderScreen()
     }
 
+
+    private fun buildModelsScreen(): ScrollView {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(22), dp(18), dp(24))
+        }
+        content.addView(pageHeader("Modelos locais", "Baixe modelos GGUF para guardar no aparelho."),
+            matchWidth())
+        content.addView(infoCard(
+            "ⓘ",
+            "Antes de instalar",
+            "Downloads sob seu controle",
+            "Os modelos ocupam centenas de MB. Use Wi-Fi e confira o espaço livre. No Galaxy A12, comece com apenas um modelo pequeno. Baixar não ativa a IA: o motor de inferência ainda será integrado."
+        ), matchWidth())
+        LocalModelCatalog.models.forEach { model ->
+            content.addView(buildLocalModelCard(model), matchWidth())
+        }
+        content.addView(label(
+            "Os arquivos ficam na pasta privada do aplicativo. Desinstalar o app remove esses arquivos. Fontes: Hugging Face.",
+            10f, textSecondary
+        ).apply { setPadding(dp(3), dp(5), dp(3), dp(8)) }, matchWidth())
+        return ScrollView(this).apply {
+            setBackgroundColor(backgroundColor)
+            isFillViewport = true
+            addView(content, ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT
+            ))
+        }
+    }
+
+    private fun buildLocalModelCard(model: LocalModel): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(15), dp(15), dp(15))
+            background = rounded(surface, 18f, border)
+        }
+        card.addView(label(model.name, 16f, textPrimary, true), matchWidth())
+        card.addView(label(model.description, 12f, textSecondary).apply {
+            setPadding(0, dp(7), 0, dp(5))
+        }, matchWidth())
+        card.addView(label("${model.displaySize}  •  GGUF Q4_K_M", 11f, Color.rgb(190, 181, 255)),
+            matchWidth())
+        card.addView(label(model.recommendedFor, 10f, textSecondary).apply {
+            setPadding(0, dp(5), 0, dp(8))
+        }, matchWidth())
+
+        val status = modelStatus(model)
+        card.addView(label(status.first, 11f, if (status.second == DownloadManager.STATUS_SUCCESSFUL || isModelInstalled(model)) success else textSecondary),
+            matchWidth())
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(11), 0, 0)
+        }
+        if (isModelInstalled(model)) {
+            actions.addView(modelAction(
+                if (selectedLocalModelId == model.id) "Selecionado" else "Selecionar",
+                selectedLocalModelId == model.id
+            ) { selectLocalModel(model) }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            actions.addView(modelAction("Remover", false) {
+                confirmRemoveModel(model)
+            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(8) })
+        } else if (status.second == DownloadManager.STATUS_RUNNING ||
+            status.second == DownloadManager.STATUS_PENDING ||
+            status.second == DownloadManager.STATUS_PAUSED) {
+            actions.addView(modelAction("Cancelar download", false) {
+                cancelModelDownload(model)
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        } else {
+            actions.addView(modelAction("Baixar modelo", true) {
+                startModelDownload(model)
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        }
+        card.addView(actions, matchWidth())
+        return card.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+    }
+
+    private fun modelAction(title: String, primary: Boolean, action: () -> Unit): TextView =
+        TextView(this).apply {
+            text = title
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(if (primary) Color.WHITE else textPrimary)
+            background = rounded(if (primary) accent else surfaceSoft, 13f, if (primary) null else border)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+
+    private fun modelDirectory(): File {
+        val directory = getExternalFilesDir("models") ?: File(filesDir, "models")
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IllegalStateException("Não foi possível criar a pasta de modelos.")
+        }
+        return directory
+    }
+
+    private fun modelFile(model: LocalModel): File = File(modelDirectory(), model.fileName)
+
+    private fun isModelInstalled(model: LocalModel): Boolean {
+        val file = try { modelFile(model) } catch (_: Exception) { return false }
+        return file.isFile && file.length() >= model.minimumBytes
+    }
+
+    private fun downloadId(model: LocalModel): Long =
+        modelPreferences.getLong("download_${model.id}", -1L)
+
+    private fun queryDownload(model: LocalModel): Pair<String, Int> {
+        val id = downloadId(model)
+        if (id < 0L) return Pair("Não instalado", -1)
+        var cursor: Cursor? = null
+        try {
+            cursor = downloadManager.query(DownloadManager.Query().setFilterById(id))
+            if (cursor == null || !cursor.moveToFirst()) return Pair("Download não encontrado", -1)
+            val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            val downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+            val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            val percent = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+            val text = when (status) {
+                DownloadManager.STATUS_PENDING -> "Na fila para baixar"
+                DownloadManager.STATUS_RUNNING -> "Baixando • $percent%"
+                DownloadManager.STATUS_PAUSED -> "Download pausado • $percent%"
+                DownloadManager.STATUS_SUCCESSFUL -> "Download concluído"
+                DownloadManager.STATUS_FAILED -> "Falha no download"
+                else -> "Verificando download"
+            }
+            return Pair(text, status)
+        } catch (_: Exception) {
+            return Pair("Não foi possível consultar o download", -1)
+        } finally {
+            cursor?.close()
+        }
+    }
+
+    private fun modelStatus(model: LocalModel): Pair<String, Int> {
+        if (isModelInstalled(model)) return Pair("Instalado no aparelho", DownloadManager.STATUS_SUCCESSFUL)
+        val state = queryDownload(model)
+        if (state.second == DownloadManager.STATUS_SUCCESSFUL) {
+            modelPreferences.edit().remove("download_${model.id}").apply()
+            return Pair("Arquivo incompleto; baixe novamente", DownloadManager.STATUS_FAILED)
+        }
+        return state
+    }
+
+    private fun startModelDownload(model: LocalModel) {
+        if (isModelInstalled(model)) {
+            Toast.makeText(this, "Este modelo já está instalado.", Toast.LENGTH_SHORT).show()
+            renderScreen()
+            return
+        }
+        val current = queryDownload(model)
+        if (current.second == DownloadManager.STATUS_RUNNING ||
+            current.second == DownloadManager.STATUS_PENDING ||
+            current.second == DownloadManager.STATUS_PAUSED) {
+            Toast.makeText(this, "Este modelo já está sendo baixado.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val directory = modelDirectory()
+            val available = StatFs(directory.absolutePath).availableBytes
+            if (available < model.minimumBytes + 40_000_000L) {
+                Toast.makeText(this, "Espaço insuficiente. Libere armazenamento antes de baixar.", Toast.LENGTH_LONG).show()
+                return
+            }
+            val request = DownloadManager.Request(Uri.parse(model.downloadUrl))
+                .setTitle("Baixando ${model.name}")
+                .setDescription("${model.displaySize} • Mikael AI")
+                .setMimeType("application/octet-stream")
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(false)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(this, "models", model.fileName)
+            val id = downloadManager.enqueue(request)
+            modelPreferences.edit().putLong("download_${model.id}", id).apply()
+            Toast.makeText(this, "Download iniciado. Você pode acompanhar pela notificação.", Toast.LENGTH_LONG).show()
+            renderScreen()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Não foi possível iniciar: ${error.message ?: "erro desconhecido"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun cancelModelDownload(model: LocalModel) {
+        val id = downloadId(model)
+        if (id >= 0L) downloadManager.remove(id)
+        modelPreferences.edit().remove("download_${model.id}").apply()
+        Toast.makeText(this, "Download cancelado.", Toast.LENGTH_SHORT).show()
+        renderScreen()
+    }
+
+    private fun selectLocalModel(model: LocalModel) {
+        if (!isModelInstalled(model)) {
+            Toast.makeText(this, "Baixe o modelo antes de selecioná-lo.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        selectedLocalModelId = model.id
+        modelLabel = model.name
+        preferences.edit()
+            .putString(KEY_SELECTED_MODEL_ID, model.id)
+            .putString(KEY_SELECTED_MODEL_LABEL, modelLabel)
+            .apply()
+        Toast.makeText(this, "Modelo selecionado. O motor local ainda não está conectado.", Toast.LENGTH_LONG).show()
+        renderScreen()
+    }
+
+    private fun confirmRemoveModel(model: LocalModel) {
+        AlertDialog.Builder(this)
+            .setTitle("Remover modelo?")
+            .setMessage("O arquivo ${model.name} será removido do armazenamento deste aplicativo.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Remover") { _, _ -> removeLocalModel(model) }
+            .show()
+    }
+
+    private fun removeLocalModel(model: LocalModel) {
+        val id = downloadId(model)
+        if (id >= 0L) downloadManager.remove(id)
+        val deleted = try { !modelFile(model).exists() || modelFile(model).delete() } catch (_: Exception) { false }
+        if (!deleted) {
+            Toast.makeText(this, "Não foi possível remover o arquivo.", Toast.LENGTH_LONG).show()
+            return
+        }
+        modelPreferences.edit().remove("download_${model.id}").apply()
+        if (selectedLocalModelId == model.id) {
+            selectedLocalModelId = null
+            modelLabel = "Automático"
+            preferences.edit()
+                .remove(KEY_SELECTED_MODEL_ID)
+                .putString(KEY_SELECTED_MODEL_LABEL, modelLabel)
+                .apply()
+        }
+        Toast.makeText(this, "Modelo removido.", Toast.LENGTH_SHORT).show()
+        renderScreen()
+    }
+
     private fun buildSettingsScreen(): LinearLayout {
         val root = pageRoot()
         root.addView(pageHeader("Ajustes", "Configure como o Mikael AI deverá funcionar."),
@@ -514,12 +769,15 @@ class MainActivity : Activity() {
             "Nenhum provedor conectado",
             "A conexão com APIs ainda não foi implementada. Quando estiver disponível, você poderá inserir sua própria chave."
         ), matchWidth())
-        root.addView(infoCard(
+        val localModelsCard = infoCard(
             "▣",
             "Modelos locais",
-            "Execução no dispositivo",
-            "A interface está preparada para receber futuramente as opções de modelos locais."
-        ), matchWidth())
+            "Instalar modelos GGUF",
+            "Baixe e gerencie modelos compactos para uso offline. A execução ainda depende da integração do motor local."
+        )
+        localModelsCard.isClickable = true
+        localModelsCard.setOnClickListener { selectedTab = 1; renderScreen() }
+        root.addView(localModelsCard, matchWidth())
         root.addView(infoCard(
             "⌘",
             "Conta e GitHub",
@@ -756,6 +1014,8 @@ class MainActivity : Activity() {
         const val STATE_CONVERSATION_ID = "state_conversation_id"
         const val KEY_CONVERSATIONS = "conversations_json"
         const val KEY_CURRENT_CONVERSATION = "current_conversation"
+        const val KEY_SELECTED_MODEL_ID = "selected_local_model_id"
+        const val KEY_SELECTED_MODEL_LABEL = "selected_local_model_label"
         const val REQUEST_ATTACHMENT = 4102
         const val MAX_CONVERSATIONS = 30
         const val ROLE_USER = "user"
