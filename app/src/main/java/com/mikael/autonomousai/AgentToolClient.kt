@@ -257,11 +257,14 @@ internal class AgentToolClient(
     ): JSONObject {
         val response = requestRaw(url, method, token, headers, body)
         if (response.status !in 200..299) {
-            if (url.contains("api.exa.ai") && response.status == 402) {
-                throw IllegalStateException("Crédito da pesquisa Exa esgotado. Confira o painel da Exa.")
-            }
-            if (url.contains("api.exa.ai") && response.status == 401) {
-                throw IllegalStateException("Chave da Exa inválida.")
+            if (url.contains("api.exa.ai")) {
+                val message = when (response.status) {
+                    401, 403 -> "Chave da Exa inválida ou sem permissão."
+                    402 -> "Crédito da pesquisa Exa esgotado. Confira o painel e os custos da Exa."
+                    429 -> "Limite de pesquisa da Exa atingido."
+                    else -> "A Exa respondeu HTTP ${response.status}."
+                }
+                throw IllegalStateException(message)
             }
             throw githubError(response.status, response.body)
         }
@@ -280,7 +283,10 @@ internal class AgentToolClient(
             connection.requestMethod = method
             connection.connectTimeout = 15_000
             connection.readTimeout = 25_000
-            connection.setRequestProperty("Accept", "application/vnd.github+json")
+            connection.setRequestProperty(
+                "Accept",
+                if (url.contains("api.github.com")) "application/vnd.github+json" else "application/json"
+            )
             connection.setRequestProperty("User-Agent", "Mikael-Autonomous-AI")
             if (url.contains("api.github.com")) {
                 connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
