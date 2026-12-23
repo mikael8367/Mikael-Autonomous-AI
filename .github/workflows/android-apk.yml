@@ -1,6 +1,7 @@
 name: Android APK
 
 on:
+  pull_request:
   push:
     branches: [ main ]
   workflow_dispatch:
@@ -10,22 +11,28 @@ on:
         required: false
         type: boolean
         default: false
+      publish_apk:
+        description: "Marque somente quando quiser publicar uma nova release"
+        required: false
+        type: boolean
+        default: false
 
+# Read-only by default. Only the isolated release job receives write access.
 permissions:
-  contents: write
-
-concurrency:
-  group: android-apk-${{ github.ref }}
-  cancel-in-progress: true
+  contents: read
 
 jobs:
-  build:
+  test:
     name: Test Android project
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -41,6 +48,7 @@ jobs:
       - name: Verify Android SDK
         shell: bash
         run: |
+          set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.android/sdk}}"
           test -d "$SDK_ROOT/platforms/android-35"
           test -d "$SDK_ROOT/build-tools/35.0.0"
@@ -54,40 +62,142 @@ jobs:
       - name: Run unit tests
         run: gradle --no-daemon clean testDebugUnitTest --stacktrace
 
-      # This run is explicitly requested by the user; keep APK generation gated.
-      - name: Build debug APK (only when explicitly requested)
-        if: >-
-          (github.event_name == 'push' &&
-          (contains(github.event.head_commit.message, '[build-apk]') ||
-          contains(github.event.head_commit.message, '[publish-apk]'))) ||
-          (github.event_name == 'workflow_dispatch' && inputs.build_apk == true)
+  build:
+    name: Build debug APK (explicit request only)
+    needs: [test]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' &&
+      (contains(github.event.head_commit.message, '[build-apk]') ||
+      contains(github.event.head_commit.message, '[publish-apk]'))) ||
+      (github.event_name == 'workflow_dispatch' &&
+      (inputs.build_apk == true || inputs.publish_apk == true)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact_name: ${{ steps.version.outputs.artifact_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Read version and name artifact uniquely
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+          text = Path("app/build.gradle.kts").read_text()
+          match = re.search(r'versionName\s*=\s*"([^"]+)"', text)
+          if not match:
+              raise SystemExit("Could not read versionName from app/build.gradle.kts")
+          print(match.group(1))
+          PY
+          )
+          ARTIFACT="Mikael-Autonomous-AI-debug-${GITHUB_SHA:0:12}-run-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$ARTIFACT" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
         run: gradle --no-daemon assembleDebug --stacktrace
 
       - name: Upload APK artifact
-        if: >-
-          (github.event_name == 'push' &&
-          (contains(github.event.head_commit.message, '[build-apk]') ||
-          contains(github.event.head_commit.message, '[publish-apk]'))) ||
-          (github.event_name == 'workflow_dispatch' && inputs.build_apk == true)
         uses: actions/upload-artifact@v4
         with:
-          name: Mikael-Autonomous-AI-debug
+          name: ${{ steps.version.outputs.artifact_name }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish APK to GitHub Release
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-apk]')
-        uses: softprops/action-gh-release@v2
+  publish:
+    name: Publish a new, unique GitHub Release
+    needs: [build]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' &&
+      contains(github.event.head_commit.message, '[publish-apk]')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_apk == true))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download this run's APK artifact
+        uses: actions/download-artifact@v4
         with:
-          tag_name: v1.0.0-debug
-          name: Mikael Autonomous AI — APK Debug
-          body: |
-            APK de depuração do Mikael Autonomous AI.
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: dist
 
-            Testes unitários e build executados pelo GitHub Actions.
-            Observação: esta versão ainda não foi validada em um aparelho físico.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          fail_on_unmatched_files: true
-          overwrite_files: true
-          make_latest: true
+      - name: Create a fresh release without changing existing releases/assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APK_VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="v${APK_VERSION}-debug-${GITHUB_SHA:0:12}-run-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}"
+          APK=$(find dist -type f -name 'app-debug.apk' -print -quit)
+          test -n "$APK" && test -s "$APK" || { echo "::error::Downloaded APK is missing or empty"; exit 1; }
+
+          # Fail closed unless GitHub clearly says the unique tag is absent.
+          if RESPONSE=$(gh api --include "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" 2>&1); then
+            echo "::error::Tag $TAG already exists; refusing to modify it"
+            exit 1
+          elif ! printf '%s\n' "$RESPONSE" | grep -Eq '^HTTP/[0-9.]+ 404([[:space:]]|$)'; then
+            echo "::error::Could not confirm tag absence; refusing publication"
+            printf '%s\n' "$RESPONSE"
+            exit 1
+          fi
+          if RESPONSE=$(gh api --include "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" 2>&1); then
+            echo "::error::Release $TAG already exists; refusing to modify it"
+            exit 1
+          elif ! printf '%s\n' "$RESPONSE" | grep -Eq '^HTTP/[0-9.]+ 404([[:space:]]|$)'; then
+            echo "::error::Could not confirm release absence; refusing publication"
+            printf '%s\n' "$RESPONSE"
+            exit 1
+          fi
+
+          # Atomically reserve a new tag at this exact commit. If another run
+          # or actor created it after preflight, GitHub rejects this request.
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            --field "ref=refs/tags/${TAG}" --field "sha=${GITHUB_SHA}" >/dev/null
+
+          # --verify-tag prevents gh from creating or retargeting any tag.
+          # Publish only a new draft; never delete, overwrite or clobber assets.
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Mikael Autonomous AI ${APK_VERSION} (${GITHUB_SHA:0:12})" \
+            --notes "APK Debug gerado pelo workflow após solicitação explícita." --draft
+
+          gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY"
+
+
+          ASSET_LIST="$RUNNER_TEMP/release-assets.txt"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > "$ASSET_LIST"
+          grep -Fxq 'app-debug.apk' "$ASSET_LIST" || {
+            echo "::error::APK asset verification failed; leaving the new release as draft"
+            exit 1
+          }
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          echo "Published new release $TAG; previous releases and assets were not changed."
