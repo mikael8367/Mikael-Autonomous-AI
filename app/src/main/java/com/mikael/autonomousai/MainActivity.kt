@@ -36,8 +36,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 
 private data class ChatMessage(
     val role: String,
@@ -81,6 +83,8 @@ class MainActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("mikael_chat_store", MODE_PRIVATE) }
     private val settingsPreferences by lazy { getSharedPreferences("mikael_settings", MODE_PRIVATE) }
     private val githubTokenStore by lazy { GitHubTokenStore(this) }
+    private val exaApiKeyStore by lazy { ExaApiKeyStore(this) }
+    private val agentToolClient by lazy { AgentToolClient(githubTokenStore, exaApiKeyStore) }
     private val localEngine by lazy { LocalInferenceRuntime.get(applicationContext) }
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var engineLoading = false
@@ -580,16 +584,12 @@ class MainActivity : Activity() {
                 }
                 modelLabel = selectedModel.name
                 settingsPreferences.edit().putString(KEY_ENGINE_MODEL_ID, selectedModel.id).apply()
-                val previous = conversation.messages.dropLast(2).takeLast(12)
-                    .map { it.role to it.text.takeLast(1500) }
-                val answer = withContext(Dispatchers.IO) {
-                    localEngine.chat(
-                        conversation.id,
-                        content,
-                        previous,
-                        selectedModel.id
-                    )
-                }
+                val answer = runAgentTurn(
+                    conversation = conversation,
+                    assistantMessage = assistantMessage,
+                    prompt = content,
+                    modelId = selectedModel.id
+                )
                 assistantMessage.text = if (attachment != null) {
                     "$answer\n\nObservação: o arquivo '$attachment' foi anexado, mas ainda não foi lido pelo motor."
                 } else answer
@@ -610,6 +610,104 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    private suspend fun runAgentTurn(
+        conversation: ChatConversation,
+        assistantMessage: ChatMessage,
+        prompt: String,
+        modelId: String
+    ): String {
+        val previous = conversation.messages.dropLast(2).takeLast(12)
+            .map { it.role to it.text.takeLast(1500) }
+        var response = withContext(Dispatchers.IO) {
+            localEngine.chat(conversation.id, prompt, previous, modelId)
+        }
+
+        var executedTools = 0
+        while (executedTools < MAX_AGENT_TOOL_CALLS) {
+            val call = AgentToolProtocol.parse(response) ?: return response
+            if (!settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)) {
+                val blocked = "A Internet está desativada nas Configurações. Nenhuma ferramenta online foi executada."
+                withContext(Dispatchers.IO) { localEngine.pushToolResult(call.name, blocked) }
+                response = withContext(Dispatchers.IO) {
+                    localEngine.chat(conversation.id, "Responda ao usuário informando que a ferramenta não pôde ser usada porque a Internet está desativada.", emptyList(), modelId)
+                }
+                return response
+            }
+
+            assistantMessage.text = when {
+                call.name == "search_web" -> "Pesquisando na Internet..."
+                call.name.startsWith("github_") -> "Consultando o GitHub..."
+                else -> "Preparando ferramenta..."
+            }
+            saveConversations()
+            if (!isFinishing && !isDestroyed) renderScreen()
+
+            val toolResult = try {
+                if (AgentToolProtocol.requiresApproval(call)) {
+                    val preview = withContext(Dispatchers.IO) { agentToolClient.writePreview(call) }
+                    if (confirmAgentToolCall(call.name, preview)) {
+                        withContext(Dispatchers.IO) { agentToolClient.executeApprovedWrite(call) }
+                    } else {
+                        "O usuário recusou ou cancelou esta alteração. Nenhuma escrita foi realizada."
+                    }
+                } else {
+                    withContext(Dispatchers.IO) { agentToolClient.executeRead(call) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                "A ferramenta falhou: ${error.message ?: "erro desconhecido"}. Não afirme que a ação foi concluída."
+            }
+
+            withContext(Dispatchers.IO) {
+                localEngine.pushToolResult(call.name, toolResult)
+            }
+            executedTools++
+            assistantMessage.text = "Ferramenta concluída. Preparando a resposta..."
+            if (!isFinishing && !isDestroyed) renderScreen()
+
+            response = withContext(Dispatchers.IO) {
+                localEngine.chat(
+                    conversation.id,
+                    "Use o resultado da ferramenta para continuar a tarefa original. Se precisar de outra ferramenta, faça uma chamada válida no formato solicitado. Não invente resultados.",
+                    emptyList(),
+                    modelId
+                )
+            }
+        }
+
+        return if (AgentToolProtocol.parse(response) != null) {
+            "Atingi o limite de $MAX_AGENT_TOOL_CALLS chamadas de ferramenta nesta mensagem. Peça para continuar a tarefa em outra mensagem."
+        } else response
+    }
+
+    private suspend fun confirmAgentToolCall(toolName: String, preview: String): Boolean =
+        suspendCancellableCoroutine { continuation ->
+            if (isFinishing || isDestroyed) {
+                continuation.resume(false)
+                return@suspendCancellableCoroutine
+            }
+            val dialog = AlertDialog.Builder(this)
+                .setTitle(
+                    if (toolName == "github_write_file") "A IA quer gravar um arquivo no GitHub"
+                    else "A IA quer criar uma issue no GitHub"
+                )
+                .setMessage(
+                    "$preview\\n\\nEsta ação fará um commit ou criará uma issue na sua conta. Só será executada depois da sua aprovação."
+                )
+                .setNegativeButton("Cancelar") { _, _ ->
+                    if (continuation.isActive) continuation.resume(false)
+                }
+                .setPositiveButton(
+                    if (toolName == "github_write_file") "Confirmar commit" else "Criar issue"
+                ) { _, _ ->
+                    if (continuation.isActive) continuation.resume(true)
+                }
+                .create()
+            continuation.invokeOnCancellation { dialog.dismiss() }
+            dialog.show()
+        }
 
     private fun showConversationHistory() {
         val entries = conversations.sortedByDescending { it.updatedAt }
@@ -1504,6 +1602,7 @@ class MainActivity : Activity() {
         const val KEY_ENGINE_MODEL_ID = "selected_engine_model_id"
         const val REQUEST_ATTACHMENT = 4102
         const val MAX_CONVERSATIONS = 30
+        const val MAX_AGENT_TOOL_CALLS = 4
         const val ROLE_USER = "user"
         const val ROLE_ASSISTANT = "assistant"
     }
