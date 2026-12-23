@@ -50,18 +50,46 @@ internal class OnDeviceInferenceEngine(context: Context) {
 
     fun isModelCached(model: EngineModel): Boolean {
         return try {
-            val snapshots = modelRepositoryDirectory(model).resolve("snapshots")
-            snapshots.listFiles()
-                ?.asSequence()
-                ?.filter { it.isDirectory }
-                ?.any { snapshot ->
-                    val weight = File(snapshot, model.weightFileName)
-                    weight.isFile && weight.length() >= (model.downloadBytes * 0.90).toLong()
-                }
-                ?: false
+            hasCachedFile(
+                repositoryId = model.repositoryId,
+                fileName = model.weightFileName,
+                minimumBytes = (model.downloadBytes * 0.90).toLong()
+            ) && hasCachedFile(
+                repositoryId = model.tokenizerRepositoryId,
+                fileName = "tokenizer.json",
+                minimumBytes = 1L
+            )
         } catch (_: Exception) {
             false
         }
+    }
+
+    fun isTokenizerCached(model: EngineModel): Boolean {
+        return hasCachedFile(
+            repositoryId = model.tokenizerRepositoryId,
+            fileName = "tokenizer.json",
+            minimumBytes = 1L
+        )
+    }
+
+    private fun hasCachedFile(
+        repositoryId: String,
+        fileName: String,
+        minimumBytes: Long
+    ): Boolean {
+        val repositoryDirectory = File(
+            engine.modelCacheDir,
+            "models--" + repositoryId.replace("/", "--")
+        )
+        val snapshots = repositoryDirectory.resolve("snapshots")
+        return snapshots.listFiles()
+            ?.asSequence()
+            ?.filter { it.isDirectory }
+            ?.any { snapshot ->
+                val cachedFile = File(snapshot, fileName)
+                cachedFile.isFile && cachedFile.length() >= minimumBytes
+            }
+            ?: false
     }
 
     private fun modelRepositoryDirectory(model: EngineModel): File {
