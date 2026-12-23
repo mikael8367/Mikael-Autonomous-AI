@@ -36,7 +36,7 @@ internal object AgentToolProtocol {
             if (inString) {
                 when {
                     escaped -> escaped = false
-                    character == '\\\\' -> escaped = true
+                    character == '\\' -> escaped = true
                     character == '"' -> inString = false
                 }
                 continue
