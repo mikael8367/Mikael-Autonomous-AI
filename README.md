@@ -61,7 +61,9 @@ Ferramentas de leitura:
 - Listar repositórios da conta conectada e pesquisar repositórios.
 - Consultar detalhes do repositório e listar branches.
 - Listar arquivos de um diretório e ler arquivos de texto.
-- Consultar as últimas execuções do GitHub Actions.
+- Pesquisar código dentro de um repositório.
+- Listar issues abertas e pull requests abertos.
+- Consultar as últimas execuções e os jobs de cada execução do GitHub Actions.
 
 Ferramentas de escrita:
 - Criar ou atualizar um arquivo pelo endpoint de conteúdo do GitHub.
@@ -81,6 +83,8 @@ O token e a chave Exa são lidos somente pelos clientes de ferramenta e nunca s�
 
 ### Limites atuais
 - O agente processa no máximo quatro chamadas de ferramentas por mensagem.
+- Pesquisa web depende de uma chave Exa; o serviço pode ter limites e custos. GitHub depende de um PAT com permissões compatíveis.
+- O modelo local precisa emitir chamadas no protocolo do app; modelos pequenos podem falhar ao montar JSON válido.
 - O modelo local Qwen 3 0.6B precisa produzir uma chamada no formato JSON definido pelo aplicativo. Por ser um modelo pequeno, ele pode não seguir o protocolo corretamente em todas as solicitações; nesses casos, reformule a tarefa ou escolha um modelo local maior se o aparelho suportar.
 - O aplicativo grava um arquivo por chamada. Projetos com vários arquivos exigem várias confirmações.
 - O conteúdo de anexos ainda não é lido automaticamente pelo modelo.
@@ -128,4 +132,4 @@ Na aba **Configurações**:
 - É possível testar a autenticação com `GET https://api.github.com/user` e remover o token localmente. Remover do app não revoga o token no GitHub.
 - A opção **Permitir acesso à Internet** registra a preferência para os recursos online do agente. O app declara a permissão Android `INTERNET` e usa a conexão Wi-Fi/dados móveis do dispositivo.
 
-**Limitação atual:** o motor local responde usando o modelo instalado. A validação do token do GitHub está implementada, mas os comandos de repositório e a pesquisa web ainda não estão conectados ao agente. Anexos também ainda não são lidos pelo modelo. Crie um PAT com o menor conjunto de permissões necessário e nunca cole o token em conversas ou issues públicas.
+**Limitação atual:** o agente já executa as ferramentas de pesquisa web e GitHub descritas acima quando Internet e credenciais estão configuradas. Anexos ainda não são lidos pelo modelo. Não há execução de código arbitrário no aparelho, criação de branches, exclusão de arquivos, merge de pull requests ou execução remota de comandos. Crie um PAT com o menor conjunto de permissões necessário e nunca cole o token em conversas ou issues públicas.
