@@ -627,12 +627,7 @@ class MainActivity : Activity() {
         while (executedTools < MAX_AGENT_TOOL_CALLS) {
             val call = AgentToolProtocol.parse(response) ?: return response
             if (!settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)) {
-                val blocked = "A Internet está desativada nas Configurações. Nenhuma ferramenta online foi executada."
-                withContext(Dispatchers.IO) { localEngine.pushToolResult(call.name, blocked) }
-                response = withContext(Dispatchers.IO) {
-                    localEngine.chat(conversation.id, "Responda ao usuário informando que a ferramenta não pôde ser usada porque a Internet está desativada.", emptyList(), modelId)
-                }
-                return response
+                return "Não executei a ferramenta ${call.name}: o acesso à Internet está desativado em Configurações. Ative a Internet para usar a pesquisa e o GitHub."
             }
 
             assistantMessage.text = when {
@@ -694,7 +689,8 @@ class MainActivity : Activity() {
                     else "A IA quer criar uma issue no GitHub"
                 )
                 .setMessage(
-                    "$preview\\n\\nEsta ação fará um commit ou criará uma issue na sua conta. Só será executada depois da sua aprovação."
+                    preview + System.lineSeparator() + System.lineSeparator() +
+                        "Esta ação fará um commit ou criará uma issue na sua conta. Só será executada depois da sua aprovação."
                 )
                 .setNegativeButton("Cancelar") { _, _ ->
                     if (continuation.isActive) continuation.resume(false)
