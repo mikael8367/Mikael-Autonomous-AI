@@ -73,7 +73,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
       (inputs.build_apk == true || inputs.publish_apk == true)))
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
     outputs:
@@ -113,7 +113,36 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;26.1.10909125'
+
+      - name: Checkout Onde 1.3.5 native source
+        uses: actions/checkout@v4
+        with:
+          repository: ondeinference/onde
+          ref: '1.3.5'
+          path: .onde-sdk
+          persist-credentials: false
+
+      - name: Set up Rust for Android ARM64
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Configure Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_PATH="$ANDROID_HOME/ndk/26.1.10909125"
+          test -d "$NDK_PATH"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "Using Android NDK: $NDK_PATH"
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build compatible Onde ARM64 native library
+        shell: bash
+        run: bash scripts/build-onde-arm64.sh "$GITHUB_WORKSPACE/.onde-sdk"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -122,6 +151,24 @@ jobs:
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug --stacktrace
+
+      - name: Verify APK contains the rebuilt baseline Onde library
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOCAL_LIB="app/src/main/jniLibs/arm64-v8a/libonde.so"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$LOCAL_LIB"
+          test -s "$APK"
+          EXPECTED="$(sha256sum "$LOCAL_LIB" | awk '{print $1}')"
+          ACTUAL="$(unzip -p "$APK" lib/arm64-v8a/libonde.so | sha256sum | awk '{print $1}')"
+          if [[ "$EXPECTED" != "$ACTUAL" ]]; then
+            echo "::error::APK did not package the rebuilt ARM64 Onde library."
+            echo "Expected: $EXPECTED"
+            echo "Actual:   $ACTUAL"
+            exit 1
+          fi
+          echo "Verified APK ARM64 libonde.so SHA-256: $ACTUAL"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
