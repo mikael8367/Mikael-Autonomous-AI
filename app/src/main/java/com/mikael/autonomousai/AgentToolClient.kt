@@ -310,6 +310,7 @@ internal class AgentToolClient(
         if (response.status !in 200..299) {
             if (url.contains("api.exa.ai")) {
                 val message = when (response.status) {
+                    400 -> "A Exa recusou os parâmetros da pesquisa. Verifique a consulta."
                     401, 403 -> "Chave da Exa inválida ou sem permissão."
                     402 -> "Crédito da pesquisa Exa esgotado. Confira o painel e os custos da Exa."
                     429 -> "Limite de pesquisa da Exa atingido."
