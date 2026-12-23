@@ -1074,9 +1074,16 @@ class MainActivity : Activity() {
         }
 
     private fun modelDirectory(): File {
-        val directory = getExternalFilesDir("models") ?: File(filesDir, "models")
-        if (!directory.exists() && !directory.mkdirs()) {
+        // DownloadManager's setDestinationInExternalFilesDir writes to this same
+        // app-specific external directory. Do not silently fall back to filesDir,
+        // or the UI would inspect a different location from the download target.
+        val directory = getExternalFilesDir("models")
+            ?: throw IllegalStateException("O armazenamento externo privado do aplicativo não está disponível.")
+        if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory) {
             throw IllegalStateException("Não foi possível criar a pasta de modelos.")
+        }
+        if (!directory.isDirectory || !directory.canWrite()) {
+            throw IllegalStateException("A pasta privada de modelos não permite gravação.")
         }
         return directory
     }
@@ -1129,6 +1136,10 @@ class MainActivity : Activity() {
     }
 
     private fun startModelDownload(model: LocalModel) {
+        if (!settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)) {
+            Toast.makeText(this, "Ative a Internet em Configurações para baixar modelos.", Toast.LENGTH_LONG).show()
+            return
+        }
         if (isModelInstalled(model)) {
             Toast.makeText(this, "Este modelo já está instalado.", Toast.LENGTH_SHORT).show()
             renderScreen()
@@ -1143,6 +1154,10 @@ class MainActivity : Activity() {
         }
         try {
             val directory = modelDirectory()
+            val destination = File(directory, model.fileName)
+            if (destination.exists() && !destination.delete()) {
+                throw IllegalStateException("Não foi possível limpar o download incompleto anterior.")
+            }
             val available = StatFs(directory.absolutePath).availableBytes
             if (available < model.minimumBytes + 40_000_000L) {
                 Toast.makeText(this, "Espaço insuficiente. Libere armazenamento antes de baixar.", Toast.LENGTH_LONG).show()
@@ -1644,10 +1659,10 @@ class MainActivity : Activity() {
                     ))
                 }
                 val lastMessage = conversation.messages.lastOrNull()
-                if (lastMessage?.role == ROLE_ASSISTANT &&
-                    (lastMessage.text == "Pensando..." ||
-                        lastMessage.text.startsWith("Baixando e preparando o modelo local"))) {
-                    conversation.messages.removeAt(conversation.messages.lastIndex)
+                if (lastMessage?.role == ROLE_ASSISTANT) {
+                    ConversationState.interruptedMessage(lastMessage.text)?.let { recoveryText ->
+                        lastMessage.text = recoveryText
+                    }
                 }
                 conversations.add(conversation)
             }
