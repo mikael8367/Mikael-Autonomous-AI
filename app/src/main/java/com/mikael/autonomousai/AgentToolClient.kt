@@ -40,6 +40,24 @@ internal class AgentToolClient(
             call.arguments.optString("path"),
             call.arguments.optString("branch").takeIf { it.isNotBlank() }
         )
+        "github_search_code" -> searchCode(
+            required(call.arguments, "owner"),
+            required(call.arguments, "repo"),
+            required(call.arguments, "query")
+        )
+        "github_list_issues" -> listIssues(
+            required(call.arguments, "owner"),
+            required(call.arguments, "repo")
+        )
+        "github_list_pull_requests" -> listPullRequests(
+            required(call.arguments, "owner"),
+            required(call.arguments, "repo")
+        )
+        "github_get_workflow_jobs" -> listWorkflowJobs(
+            required(call.arguments, "owner"),
+            required(call.arguments, "repo"),
+            required(call.arguments, "run_id")
+        )
         "github_get_workflow_runs" -> listWorkflowRuns(
             required(call.arguments, "owner"),
             required(call.arguments, "repo")
@@ -211,6 +229,69 @@ internal class AgentToolClient(
             }
         }
     }
+    private fun searchCode(owner: String, repo: String, query: String): String {
+        val q = URLEncoder.encode("$query repo:$owner/$repo", "UTF-8")
+        val json = githubRequest("/search/code?q=$q&per_page=10") as JSONObject
+        val items = json.optJSONArray("items") ?: JSONArray()
+        return buildString {
+            append("Resultados de código em $owner/$repo para '$query':\\n")
+            for (i in 0 until minOf(items.length(), 10)) {
+                val item = items.optJSONObject(i) ?: continue
+                append("- ").append(item.optString("path"))
+                    .append(" | ").append(item.optString("html_url")).append("\\n")
+            }
+            if (items.length() == 0) append("Nenhum arquivo correspondente encontrado.\\n")
+        }.take(6000)
+    }
+
+    private fun listIssues(owner: String, repo: String): String {
+        val json = githubRequest("/repos/${segment(owner)}/${segment(repo)}/issues?state=open&per_page=20") as JSONArray
+        return buildString {
+            append("Issues abertas em $owner/$repo (pull requests excluídos):\\n")
+            var count = 0
+            for (i in 0 until json.length()) {
+                val item = json.optJSONObject(i) ?: continue
+                if (item.has("pull_request")) continue
+                count++
+                append("- #").append(item.optInt("number")).append(" ")
+                    .append(item.optString("title").take(180))
+                    .append(" | ").append(item.optString("html_url")).append("\\n")
+            }
+            if (count == 0) append("Nenhuma issue aberta.\\n")
+        }.take(6000)
+    }
+
+    private fun listPullRequests(owner: String, repo: String): String {
+        val json = githubRequest("/repos/${segment(owner)}/${segment(repo)}/pulls?state=open&per_page=20") as JSONArray
+        return buildString {
+            append("Pull requests abertos em $owner/$repo:\\n")
+            for (i in 0 until minOf(json.length(), 20)) {
+                val item = json.optJSONObject(i) ?: continue
+                append("- #").append(item.optInt("number")).append(" ")
+                    .append(item.optString("title").take(180))
+                    .append(" | head: ").append(item.optJSONObject("head")?.optString("ref").orEmpty())
+                    .append(" → base: ").append(item.optJSONObject("base")?.optString("ref").orEmpty())
+                    .append(" | ").append(item.optString("html_url")).append("\\n")
+            }
+        }.take(6000)
+    }
+
+    private fun listWorkflowJobs(owner: String, repo: String, runId: String): String {
+        require(runId.matches(Regex("[0-9]{1,20}"))) { "ID de execução do Actions inválido." }
+        val json = githubRequest("/repos/${segment(owner)}/${segment(repo)}/actions/runs/$runId/jobs?per_page=50") as JSONObject
+        val jobs = json.optJSONArray("jobs") ?: JSONArray()
+        return buildString {
+            append("Jobs da execução $runId em $owner/$repo:\\n")
+            for (i in 0 until minOf(jobs.length(), 50)) {
+                val item = jobs.optJSONObject(i) ?: continue
+                append("- ").append(item.optString("name"))
+                    .append(" | status: ").append(item.optString("status"))
+                    .append(" | conclusão: ").append(item.optString("conclusion"))
+                    .append(" | ").append(item.optString("html_url")).append("\\n")
+            }
+        }.take(6000)
+    }
+
     private fun getFile(owner: String, repo: String, path: String, branch: String?): String {
         val safePath = validatePath(path)
         val suffix = branch?.let { "?ref=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
