@@ -523,7 +523,7 @@ class MainActivity : Activity() {
         activityScope.launch {
             try {
                 val answer = withContext(Dispatchers.IO) {
-                    localEngine.chat(conversation.id, content)
+                    localEngine.chat(conversation.id, content, conversation.messages.dropLast(2).map { it.role to it.text })
                 }
                 modelLabel = "Onde local"
                 preferences.edit().putString(KEY_SELECTED_MODEL_LABEL, modelLabel).apply()
