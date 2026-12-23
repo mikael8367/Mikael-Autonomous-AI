@@ -681,6 +681,7 @@ class MainActivity : Activity() {
             }
             val actionLabel = when (toolName) {
                 "github_write_file" -> "gravar/atualizar arquivo"
+                "github_write_files" -> "criar commit com vários arquivos"
                 "github_create_issue" -> "criar issue"
                 "github_create_repository" -> "criar repositório"
                 "github_create_branch" -> "criar branch"
