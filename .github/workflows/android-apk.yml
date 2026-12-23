@@ -1,4 +1,5 @@
 name: Android APK
+# Native ARM64 compatibility fix: force the Android-safe Candle NEON fallback.
 
 on:
   pull_request:
