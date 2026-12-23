@@ -26,9 +26,25 @@ A aba **Modelos** permite baixar e gerenciar modelos GGUF escolhidos pelo usuár
 - Verificação de espaço livre antes de iniciar e confirmação antes de remover.
 - Seleção persistida do modelo preferido.
 
-**Motor de inferência:** o chat foi conectado ao SDK Android Kotlin do **Onde Inference 1.3.5**, um motor pronto com runtime nativo para inferência local, carregamento GGUF e respostas por CPU. O modelo padrão do SDK é Qwen 3 0.6B Instruct (aprox. 0,5 GB), baixado pelo próprio SDK e guardado no cache interno do aplicativo. É necessário Android 8.0/API 26 ou superior. A primeira execução exige Internet e cerca de 900 MB livres; depois do cache, o motor pode responder offline.
+**Motor de inferência:** o chat usa o SDK Android Kotlin **Onde Inference 1.3.5**, com runtime nativo para inferência local em CPU e modelos GGUF. O modelo inicial é Qwen 3 0.6B (aprox. 0,5 GB), adequado para começar em dispositivos com pouca RAM. O SDK suporta também Qwen 3 1.7B/4B/8B/14B/32B e Qwen 2.5 1.5B/3B. É necessário Android 8.0/API 26 ou superior.
 
 **Importante:** os dois arquivos GGUF oferecidos no catálogo antigo continuam preservados e baixáveis, mas ainda não são carregados diretamente pelo SDK Onde. O motor gerencia seu próprio modelo. O desempenho do modelo 0.6B em celulares com pouca RAM pode ser limitado, especialmente no Galaxy A12; ainda é necessário testar no aparelho.
+
+## Catálogo de modelos
+
+A aba **Modelos** lista os modelos compatíveis com o SDK Onde, incluindo tamanho aproximado do download e RAM sugerida. As recomendações de RAM são estimativas conservadoras, não garantias de desempenho. O cartão mostra bytes baixados e porcentagem aproximada lendo os arquivos de cache do repositório Hugging Face; o SDK ainda pode baixar tokenizer e arquivos auxiliares além dos pesos.
+
+Modelos incluídos:
+- Qwen 3 0.6B (~0,5 GB; RAM sugerida 3 GB+).
+- Qwen 3 1.7B (~1,3 GB; 6 GB+).
+- Qwen 2.5 1.5B (~941 MB; 6 GB+).
+- Qwen 2.5 3B (~1,93 GB; 8 GB+).
+- Qwen 3 4B (~2,7 GB; 10 GB+).
+- Qwen 3 8B (~5 GB; 16 GB+).
+- Qwen 3 14B (~8,4 GB; 24 GB+).
+- Qwen 3 32B (~19,8 GB; 32 GB+).
+
+Apenas um modelo fica carregado na RAM por vez. Outros modelos baixados permanecem em cache até a desinstalação do aplicativo ou limpeza dos dados. Modelos acima da RAM estimada do aparelho exibem um aviso antes de permitir a tentativa de carregamento. Os arquivos GGUF antigos do catálogo manual permanecem preservados, mas ainda não são carregados pelo motor Onde.
 
 ## Estado atual
 
