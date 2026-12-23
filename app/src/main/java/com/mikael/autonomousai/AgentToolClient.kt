@@ -474,7 +474,9 @@ internal class AgentToolClient(
 
     private fun deleteBranch(args: JSONObject): String {
         val owner=required(args,"owner"); val repo=required(args,"repo"); val branch=required(args,"branch")
-        require(branch != "main" && branch != "master") { "Exclusão da branch principal bloqueada por segurança." }
+        val repoInfo=githubRequest("/repos/${segment(owner)}/${segment(repo)}") as JSONObject
+        val defaultBranch=repoInfo.optString("default_branch")
+        require(branch != defaultBranch && branch != "main" && branch != "master") { "Exclusão da branch principal bloqueada por segurança." }
         val response=requestRaw("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/git/refs/heads/${segment(branch)}","DELETE",githubToken())
         if(response.status !in 200..299) throw githubError(response.status,response.body)
         return "Branch $branch removida após confirmação."
