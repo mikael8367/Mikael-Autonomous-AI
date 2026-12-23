@@ -44,6 +44,13 @@ class AgentToolProtocolTest {
         val delete = AgentToolCall("github_delete_branch", org.json.JSONObject())
         val dispatch = AgentToolCall("github_dispatch_workflow", org.json.JSONObject())
         val createRepo = AgentToolCall("github_create_repository", org.json.JSONObject())
+        val batchWrite = AgentToolCall("github_write_files", org.json.JSONObject())
+        val createBranch = AgentToolCall("github_create_branch", org.json.JSONObject())
+        val createPr = AgentToolCall("github_create_pull_request", org.json.JSONObject())
+        val comment = AgentToolCall("github_comment_issue", org.json.JSONObject())
+        val rerun = AgentToolCall("github_rerun_workflow", org.json.JSONObject())
+        val cancel = AgentToolCall("github_cancel_workflow", org.json.JSONObject())
+        val deleteFile = AgentToolCall("github_delete_file", org.json.JSONObject())
 
         assertTrue(AgentToolProtocol.requiresApproval(write))
         assertTrue(AgentToolProtocol.requiresApproval(issue))
@@ -51,6 +58,13 @@ class AgentToolProtocolTest {
         assertTrue(AgentToolProtocol.requiresApproval(delete))
         assertTrue(AgentToolProtocol.requiresApproval(dispatch))
         assertTrue(AgentToolProtocol.requiresApproval(createRepo))
+        assertTrue(AgentToolProtocol.requiresApproval(batchWrite))
+        assertTrue(AgentToolProtocol.requiresApproval(createBranch))
+        assertTrue(AgentToolProtocol.requiresApproval(createPr))
+        assertTrue(AgentToolProtocol.requiresApproval(comment))
+        assertTrue(AgentToolProtocol.requiresApproval(rerun))
+        assertTrue(AgentToolProtocol.requiresApproval(cancel))
+        assertTrue(AgentToolProtocol.requiresApproval(deleteFile))
         assertEquals(false, AgentToolProtocol.requiresApproval(read))
     }
 }
