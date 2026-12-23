@@ -26,7 +26,7 @@ A aba **Modelos** permite baixar e gerenciar modelos GGUF escolhidos pelo usuár
 - Verificação de espaço livre antes de iniciar e confirmação antes de remover.
 - Seleção persistida do modelo preferido.
 
-**Motor de inferência:** o chat foi conectado ao SDK Android Kotlin do **Onde Inference 1.7.0**, um motor pronto com runtime nativo para inferência local, carregamento GGUF e respostas por CPU. O modelo padrão do SDK é Qwen 2.5 Coder 1.5B Instruct (aprox. 941 MB), baixado pelo próprio SDK e guardado no cache interno do aplicativo. É necessário Android 8.0/API 26 ou superior. A primeira execução exige Internet e cerca de 1,25 GB livres; depois do cache, o motor pode responder offline.
+**Motor de inferência:** o chat foi conectado ao SDK Android Kotlin do **Onde Inference 1.3.5**, um motor pronto com runtime nativo para inferência local, carregamento GGUF e respostas por CPU. O modelo padrão do SDK é Qwen 2.5 Coder 1.5B Instruct (aprox. 941 MB), baixado pelo próprio SDK e guardado no cache interno do aplicativo. É necessário Android 8.0/API 26 ou superior. A primeira execução exige Internet e cerca de 1,25 GB livres; depois do cache, o motor pode responder offline.
 
 **Importante:** os dois arquivos GGUF oferecidos no catálogo antigo continuam preservados e baixáveis, mas ainda não são carregados diretamente pelo SDK Onde. O motor gerencia seu próprio modelo. O desempenho do modelo 1.5B em celulares com pouca RAM pode ser limitado, especialmente no Galaxy A12; ainda é necessário testar no aparelho.
 
