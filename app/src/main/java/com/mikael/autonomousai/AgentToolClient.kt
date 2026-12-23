@@ -185,7 +185,8 @@ internal class AgentToolClient(
         val owner = required(args, "owner")
         val repo = required(args, "repo")
         val path = validatePath(required(args, "path"))
-        val content = required(args, "content")
+        val content = args.optString("content").takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("Campo obrigatório ausente: content")
         val message = required(args, "message").take(180)
         val branch = args.optString("branch").takeIf { it.isNotBlank() }
         require(content.toByteArray(Charsets.UTF_8).size <= MAX_FILE_BYTES) {
