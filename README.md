@@ -1,6 +1,16 @@
 # Mikael Autonomous AI
 
+<p align="center">
+  <img src="assets/logo.svg" alt="Logo do Mikael Autonomous AI" width="260" />
+</p>
+
 Aplicativo Android em desenvolvimento para um agente de IA com suporte futuro a tarefas autônomas, GitHub e modelos locais.
+
+## Identidade visual
+
+- Logo vetorial do projeto: [assets/logo.svg](assets/logo.svg).
+- Ícone do aplicativo Android: `app/src/main/res/mipmap-anydpi/ic_launcher.xml`.
+- Paleta: azul-marinho, ciano e violeta.
 
 ## Estado atual
 
