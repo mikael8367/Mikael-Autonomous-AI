@@ -3,6 +3,14 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// GitHub Actions run numbers make each generated Android package version
+// monotonically increase, so Android does not reject an older versionCode.
+// Local builds keep a simple development fallback.
+val ciVersionCode = System.getenv("GITHUB_RUN_NUMBER")
+    ?.toIntOrNull()
+    ?.takeIf { it > 0 }
+    ?: 1
+
 android {
     namespace = "com.mikael.autonomousai"
     compileSdk = 35
@@ -11,7 +19,7 @@ android {
         applicationId = "com.mikael.autonomousai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = ciVersionCode
         versionName = "0.1.0"
     }
 
