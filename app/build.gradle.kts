@@ -45,6 +45,15 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+
+    packaging {
+        jniLibs {
+            // CI supplies a rebuilt ARM64 libonde.so with the optional ARM
+            // dot-product instruction disabled. Prefer the app-local library
+            // over the copy bundled in the Onde Maven AAR.
+            pickFirsts += "**/libonde.so"
+        }
+    }
 }
 
 dependencies {
