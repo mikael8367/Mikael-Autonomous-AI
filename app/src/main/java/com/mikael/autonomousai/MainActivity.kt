@@ -619,7 +619,9 @@ class MainActivity : Activity() {
 
         var executedTools = 0
         while (executedTools < MAX_AGENT_TOOL_CALLS) {
-            val call = AgentToolProtocol.parse(response) ?: return response
+            val call = AgentToolProtocol.parse(response) ?: return if (response.contains("<tool_call", ignoreCase = true)) {
+                "A IA tentou chamar uma ferramenta, mas gerou um pedido inválido. Tente reformular a tarefa ou escolher um modelo local maior."
+            } else response
             if (!settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)) {
                 return "Não executei a ferramenta ${call.name}: o acesso à Internet está desativado em Configurações. Ative a Internet para usar a pesquisa e o GitHub."
             }
@@ -653,7 +655,7 @@ class MainActivity : Activity() {
                 localEngine.pushToolResult(call.name, toolResult)
             }
             executedTools++
-            assistantMessage.text = "Ferramenta concluída. Preparando a resposta..."
+            assistantMessage.text = "Resultado da ferramenta recebido. Preparando a resposta..."
             if (!isFinishing && !isDestroyed) renderScreen()
 
             response = withContext(Dispatchers.IO) {
@@ -1386,8 +1388,8 @@ class MainActivity : Activity() {
         content.addView(infoCard(
             "ⓘ",
             "Estado da integração",
-            "Motor local conectado; ferramentas online em andamento",
-            "O chat usa Onde Inference para gerar respostas localmente por CPU. O primeiro uso baixa o modelo Qwen 3 0.6B (cerca de 0,5 GB); depois ele fica em cache para uso offline. A integração de pesquisa web e comandos GitHub ao agente ainda é uma etapa separada."
+            "Motor local e ferramentas integradas",
+            "O chat usa Onde Inference localmente. Com Internet ativada e chaves configuradas, o agente pode pesquisar na web, consultar repositórios, listar arquivos e branches, ler código, verificar execuções do Actions, criar issues e propor commits. Toda escrita exige confirmação."
         ), matchWidth())
 
         val modelsCard = infoCard(
