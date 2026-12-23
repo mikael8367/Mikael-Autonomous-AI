@@ -711,7 +711,10 @@ class MainActivity : Activity() {
     private fun saveConversations() {
         try {
             val array = JSONArray()
-            conversations.takeLast(MAX_CONVERSATIONS).forEach { conversation ->
+            conversations.sortedByDescending { it.updatedAt }
+                .take(MAX_CONVERSATIONS)
+                .asReversed()
+                .forEach { conversation ->
                 val item = JSONObject()
                     .put("id", conversation.id)
                     .put("title", conversation.title)
