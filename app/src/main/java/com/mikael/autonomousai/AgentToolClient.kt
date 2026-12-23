@@ -1,0 +1,334 @@
+package com.mikael.autonomousai
+
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * Allowlisted network tools for the local agent.
+ * Secrets are read only by this class and are never placed in prompts or results.
+ */
+internal class AgentToolClient(
+    private val githubTokenStore: GitHubTokenStore,
+    private val exaApiKeyStore: ExaApiKeyStore
+) {
+    fun executeRead(call: AgentToolCall): String = when (call.name) {
+        "search_web" -> searchWeb(required(call.arguments, "query"))
+        "github_list_repositories" -> listRepositories()
+        "github_search_repositories" -> searchRepositories(required(call.arguments, "query"))
+        "github_get_repository" -> getRepository(
+            required(call.arguments, "owner"),
+            required(call.arguments, "repo")
+        )
+        "github_list_branches" -> listBranches(
+            required(call.arguments, "owner"),
+            required(call.arguments, "repo")
+        )
+        "github_get_file" -> getFile(
+            required(call.arguments, "owner"),
+            required(call.arguments, "repo"),
+            required(call.arguments, "path"),
+            call.arguments.optString("branch").takeIf { it.isNotBlank() }
+        )
+        else -> throw IllegalArgumentException("Ferramenta de leitura não reconhecida: ${call.name}")
+    }
+
+    fun executeApprovedWrite(call: AgentToolCall): String = when (call.name) {
+        "github_write_file" -> writeFile(call.arguments)
+        "github_create_issue" -> createIssue(call.arguments)
+        else -> throw IllegalArgumentException("Ação de escrita não reconhecida.")
+    }
+
+    fun writePreview(call: AgentToolCall): String {
+        return when (call.name) {
+            "github_write_file" -> {
+                val owner = required(call.arguments, "owner")
+                val repo = required(call.arguments, "repo")
+                val path = validatePath(required(call.arguments, "path"))
+                val branch = call.arguments.optString("branch").ifBlank { "(branch padrão do repositório)" }
+                val message = required(call.arguments, "message")
+                val content = required(call.arguments, "content")
+                "Repositório: $owner/$repo\nArquivo: $path\nBranch: $branch\nCommit: $message\n\nPrévia:\n${content.take(1800)}${if (content.length > 1800) "\n… conteúdo truncado na prévia" else ""}"
+            }
+            "github_create_issue" -> {
+                val owner = required(call.arguments, "owner")
+                val repo = required(call.arguments, "repo")
+                val title = required(call.arguments, "title")
+                val body = call.arguments.optString("body")
+                "Repositório: $owner/$repo\nNova issue: $title\n\n${body.take(1200)}"
+            }
+            else -> "Ação não permitida."
+        }
+    }
+
+    private fun searchWeb(query: String): String {
+        val key = exaApiKeyStore.read()?.takeIf { it.isNotBlank() }
+            ?: return "Pesquisa web indisponível: salve uma chave da Exa em Configurações. A chave não é enviada ao modelo."
+        val payload = JSONObject()
+            .put("query", query.take(1000))
+            .put("type", "auto")
+            .put("numResults", 5)
+            .put("contents", JSONObject().put("highlights", true))
+            .put("objective", "Encontrar fontes úteis para responder à solicitação do usuário com informações verificáveis.")
+        val response = requestJson(
+            url = "https://api.exa.ai/search",
+            method = "POST",
+            headers = mapOf("x-api-key" to key),
+            body = payload
+        )
+        val results = response.optJSONArray("results") ?: JSONArray()
+        if (results.length() == 0) return "A pesquisa não retornou resultados."
+        return buildString {
+            append("Resultados da pesquisa Exa para: ").append(query).append("\n")
+            for (i in 0 until minOf(results.length(), 5)) {
+                val item = results.optJSONObject(i) ?: continue
+                append("\n[").append(i + 1).append("] ")
+                    .append(item.optString("title", "Sem título")).append("\n")
+                append("URL: ").append(item.optString("url")).append("\n")
+                val highlights = item.optJSONArray("highlights")
+                if (highlights != null) {
+                    for (j in 0 until minOf(highlights.length(), 2)) {
+                        append(highlights.optString(j).take(900)).append("\n")
+                    }
+                } else {
+                    append(item.optString("text").take(900)).append("\n")
+                }
+                val published = item.optString("publishedDate")
+                if (published.isNotBlank() && published != "null") append("Publicado: ").append(published).append("\n")
+            }
+            response.optJSONObject("costDollars")?.let {
+                append("\nCusto reportado pela API: ").append(it.toString().take(200))
+            }
+        }.take(7000)
+    }
+
+    private fun listRepositories(): String {
+        val json = githubRequest("/user/repos?per_page=30&sort=updated")
+        val array = json as? JSONArray ?: JSONArray()
+        return buildString {
+            append("Repositórios da conta conectada:\n")
+            for (i in 0 until minOf(array.length(), 30)) {
+                val repo = array.optJSONObject(i) ?: continue
+                append("- ").append(repo.optString("full_name"))
+                    .append(if (repo.optBoolean("private")) " (privado)" else " (público)")
+                    .append(" | branch padrão: ").append(repo.optString("default_branch"))
+                    .append(" | ").append(repo.optString("html_url")).append("\n")
+            }
+        }.take(6000)
+    }
+
+    private fun searchRepositories(query: String): String {
+        val encoded = URLEncoder.encode(query.take(300), "UTF-8")
+        val json = githubRequest("/search/repositories?q=$encoded&per_page=10") as JSONObject
+        val items = json.optJSONArray("items") ?: JSONArray()
+        return buildString {
+            append("Repositórios encontrados:\n")
+            for (i in 0 until minOf(items.length(), 10)) {
+                val repo = items.optJSONObject(i) ?: continue
+                append("- ").append(repo.optString("full_name"))
+                    .append(" | ").append(repo.optString("description").take(180))
+                    .append(" | ").append(repo.optString("html_url")).append("\n")
+            }
+        }.take(6000)
+    }
+
+    private fun getRepository(owner: String, repo: String): String {
+        val json = githubRequest("/repos/${segment(owner)}/${segment(repo)}") as JSONObject
+        return JSONObject()
+            .put("full_name", json.optString("full_name"))
+            .put("description", json.optString("description"))
+            .put("private", json.optBoolean("private"))
+            .put("default_branch", json.optString("default_branch"))
+            .put("html_url", json.optString("html_url"))
+            .put("updated_at", json.optString("updated_at"))
+            .toString()
+    }
+
+    private fun listBranches(owner: String, repo: String): String {
+        val json = githubRequest("/repos/${segment(owner)}/${segment(repo)}/branches?per_page=50") as JSONArray
+        return buildString {
+            append("Branches de $owner/$repo:\n")
+            for (i in 0 until minOf(json.length(), 50)) {
+                val item = json.optJSONObject(i) ?: continue
+                append("- ").append(item.optString("name"))
+                    .append(" | ").append(item.optJSONObject("commit")?.optString("sha").orEmpty())
+                    .append("\n")
+            }
+        }
+    }
+
+    private fun getFile(owner: String, repo: String, path: String, branch: String?): String {
+        val safePath = validatePath(path)
+        val suffix = branch?.let { "?ref=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
+        val json = githubRequest("/repos/${segment(owner)}/${segment(repo)}/contents/${safePath.split("/").joinToString("/") { segment(it) }}$suffix") as JSONObject
+        if (json.optString("type") != "file") throw IllegalArgumentException("O caminho informado não é um arquivo comum.")
+        if (json.optLong("size", 0L) > MAX_FILE_BYTES) {
+            throw IllegalArgumentException("Arquivo maior que 800 KB. Use a tela do GitHub para consultar arquivos grandes.")
+        }
+        val encoded = json.optString("content").replace("\n", "").trim()
+        if (encoded.isBlank()) throw IllegalStateException("GitHub não retornou o conteúdo do arquivo.")
+        val decoded = Base64.decode(encoded, Base64.DEFAULT)
+        return buildString {
+            append("Arquivo: $owner/$repo/$safePath\n")
+            append("Branch/ref: ").append(branch ?: "branch padrão").append("\n")
+            append("SHA: ").append(json.optString("sha")).append("\n")
+            append("Conteúdo:\n")
+            append(String(decoded, Charsets.UTF_8))
+        }.take(MAX_TOOL_OUTPUT_CHARS)
+    }
+
+    private fun writeFile(args: JSONObject): String {
+        val owner = required(args, "owner")
+        val repo = required(args, "repo")
+        val path = validatePath(required(args, "path"))
+        val content = required(args, "content")
+        val message = required(args, "message").take(180)
+        val branch = args.optString("branch").takeIf { it.isNotBlank() }
+        require(content.toByteArray(Charsets.UTF_8).size <= MAX_FILE_BYTES) {
+            "Arquivo acima de 800 KB. Divida a implementação em arquivos menores."
+        }
+        val encodedPath = path.split("/").joinToString("/") { segment(it) }
+        val basePath = "/repos/${segment(owner)}/${segment(repo)}/contents/$encodedPath"
+        val query = branch?.let { "?ref=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
+
+        val existing = requestRaw("https://api.github.com$basePath$query", "GET", githubToken())
+        val sha = when (existing.status) {
+            200 -> JSONObject(existing.body).optString("sha").takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("GitHub não informou SHA do arquivo existente.")
+            404 -> null
+            else -> throw githubError(existing.status, existing.body)
+        }
+
+        val body = JSONObject()
+            .put("message", message)
+            .put("content", java.util.Base64.getEncoder().encodeToString(content.toByteArray(Charsets.UTF_8)))
+        if (sha != null) body.put("sha", sha)
+        if (branch != null) body.put("branch", branch)
+
+        val result = requestJson(
+            "https://api.github.com$basePath",
+            "PUT",
+            token = githubToken(),
+            body = body
+        )
+        val commit = result.optJSONObject("commit")
+        val htmlUrl = result.optJSONObject("content")?.optString("html_url")
+        return "Arquivo gravado com sucesso após aprovação. Commit: ${commit?.optString("sha").orEmpty()} URL: ${htmlUrl.orEmpty()}"
+    }
+
+    private fun createIssue(args: JSONObject): String {
+        val owner = required(args, "owner")
+        val repo = required(args, "repo")
+        val title = required(args, "title").take(200)
+        val payload = JSONObject()
+            .put("title", title)
+            .put("body", args.optString("body").take(6000))
+        val result = requestJson(
+            "https://api.github.com/repos/${segment(owner)}/${segment(repo)}/issues",
+            "POST",
+            token = githubToken(),
+            body = payload
+        )
+        return "Issue criada após aprovação: ${result.optString("html_url")}"
+    }
+
+    private data class RawResponse(val status: Int, val body: String)
+
+    private fun githubRequest(path: String): Any {
+        val response = requestRaw("https://api.github.com$path", "GET", githubToken())
+        if (response.status !in 200..299) throw githubError(response.status, response.body)
+        return if (response.body.trimStart().startsWith("[")) JSONArray(response.body) else JSONObject(response.body)
+    }
+
+    private fun githubToken(): String =
+        githubTokenStore.read()?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("GitHub não conectado. Salve o PAT em Configurações.")
+
+    private fun requestJson(
+        url: String,
+        method: String,
+        token: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        body: JSONObject? = null
+    ): JSONObject {
+        val response = requestRaw(url, method, token, headers, body)
+        if (response.status !in 200..299) {
+            if (url.contains("api.exa.ai") && response.status == 402) {
+                throw IllegalStateException("Crédito da pesquisa Exa esgotado. Confira o painel da Exa.")
+            }
+            if (url.contains("api.exa.ai") && response.status == 401) {
+                throw IllegalStateException("Chave da Exa inválida.")
+            }
+            throw githubError(response.status, response.body)
+        }
+        return JSONObject(response.body)
+    }
+
+    private fun requestRaw(
+        url: String,
+        method: String,
+        token: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        body: JSONObject? = null
+    ): RawResponse {
+        val connection = (URL(url).openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 25_000
+            connection.setRequestProperty("Accept", "application/vnd.github+json")
+            connection.setRequestProperty("User-Agent", "Mikael-Autonomous-AI")
+            if (url.contains("api.github.com")) {
+                connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+            }
+            headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            return RawResponse(status, text)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun githubError(status: Int, body: String): IllegalStateException {
+        val message = try { JSONObject(body).optString("message") } catch (_: Exception) { "" }
+        val text = when (status) {
+            401 -> "Token do GitHub inválido ou expirado."
+            403 -> "GitHub negou a ação. Verifique permissões do token ou limite de API."
+            404 -> "Repositório, branch ou arquivo não encontrado, ou sem acesso."
+            409 -> "Conflito no GitHub; o arquivo ou branch pode ter mudado."
+            422 -> "GitHub recusou a alteração. Verifique caminho, conteúdo e mensagem do commit."
+            429 -> "Limite de requisições atingido."
+            else -> "GitHub respondeu HTTP $status."
+        }
+        return IllegalStateException(if (message.isNotBlank()) "$text Detalhe: ${message.take(220)}" else text)
+    }
+
+    private fun required(args: JSONObject, key: String): String =
+        args.optString(key).trim().takeIf { it.isNotBlank() && it != "null" }
+            ?: throw IllegalArgumentException("Campo obrigatório ausente: $key")
+
+    private fun validatePath(path: String): String {
+        require(path.isNotBlank() && path.length <= 240 && !path.startsWith("/")) { "Caminho de arquivo inválido." }
+        require(path.split("/").none { it == ".." || it.isBlank() }) { "Caminho de arquivo inválido." }
+        return path
+    }
+
+    private fun segment(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+    private companion object {
+        const val MAX_FILE_BYTES = 800_000
+        const val MAX_TOOL_OUTPUT_CHARS = 12_000
+    }
+}
