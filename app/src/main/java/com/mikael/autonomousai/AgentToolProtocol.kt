@@ -31,13 +31,40 @@ internal object AgentToolProtocol {
         """.trimIndent()
 
     fun parse(text: String): AgentToolCall? {
-        val tag = Regex(
-            "<tool_call>\\s*(\\{[\\s\\S]*?})\\s*</tool_call>",
-            RegexOption.IGNORE_CASE
-        ).find(text) ?: return null
+        val marker = Regex("<tool_call>\\s*", RegexOption.IGNORE_CASE).find(text) ?: return null
+        val start = text.indexOf('{', marker.range.last + 1)
+        if (start < 0) return null
+
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var end = -1
+        for (index in start until text.length) {
+            val character = text[index]
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    character == '\\\\' -> escaped = true
+                    character == '"' -> inString = false
+                }
+                continue
+            }
+            when (character) {
+                '"' -> inString = true
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) {
+                        end = index
+                        break
+                    }
+                }
+            }
+        }
+        if (end < start || depth != 0 || inString) return null
 
         return try {
-            val json = JSONObject(tag.groupValues[1])
+            val json = JSONObject(text.substring(start, end + 1))
             val name = json.optString("tool").ifBlank { json.optString("name") }
             val arguments = json.optJSONObject("arguments")
                 ?: json.optJSONObject("parameters")
