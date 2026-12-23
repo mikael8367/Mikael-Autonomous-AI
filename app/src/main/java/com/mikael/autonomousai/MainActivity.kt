@@ -556,9 +556,17 @@ class MainActivity : Activity() {
                     val percent = ((bytes * 100L) / selectedModel.downloadBytes.coerceAtLeast(1L))
                         .toInt().coerceIn(0, 99)
                     engineDownloadProgressView?.let { it.progress = percent; it.isIndeterminate = false }
-                    engineDownloadStatusView?.text =
-                        if (bytes > 0L) "Baixando pesos: ${formatBytes(bytes)} / ${selectedModel.displaySize} • $percent%"
-                        else "Conectando ao Hugging Face e iniciando download..."
+                    val tokenizerCached = withContext(Dispatchers.IO) {
+                        localEngine.isTokenizerCached(selectedModel)
+                    }
+                    engineDownloadStatusView?.text = when {
+                        localEngine.isModelCached(selectedModel) ->
+                            "Pesos e tokenizer baixados • carregando na RAM..."
+                        bytes >= (selectedModel.downloadBytes * 0.90).toLong() && !tokenizerCached ->
+                            "Pesos baixados • buscando tokenizer e arquivos auxiliares..."
+                        bytes > 0L -> "Baixando pesos: ${formatBytes(bytes)} / ${selectedModel.displaySize} • $percent%"
+                        else -> "Conectando ao Hugging Face e iniciando download..."
+                    }
                     delay(900)
                 }
             } else null
@@ -568,6 +576,7 @@ class MainActivity : Activity() {
                     withContext(Dispatchers.IO) { localEngine.prepare(selectedModel.id) }
                     engineLoading = false
                     engineLoadingModelId = null
+                    if (!isFinishing && !isDestroyed) renderScreen()
                 }
                 modelLabel = selectedModel.name
                 settingsPreferences.edit().putString(KEY_ENGINE_MODEL_ID, selectedModel.id).apply()
@@ -845,8 +854,13 @@ class MainActivity : Activity() {
                         view.progress = progress
                         view.isIndeterminate = false
                     }
+                    val tokenizerCached = withContext(Dispatchers.IO) {
+                        localEngine.isTokenizerCached(model)
+                    }
                     engineDownloadStatusView?.text = when {
-                        isCached -> "Download concluído • carregando modelo na RAM..."
+                        isCached -> "Pesos e tokenizer baixados • carregando na RAM..."
+                        bytes >= (model.downloadBytes * 0.90).toLong() && !tokenizerCached ->
+                            "Pesos baixados • buscando tokenizer e arquivos auxiliares..."
                         bytes > 0L -> "Baixando pesos: ${formatBytes(bytes)} / ${model.displaySize} • $progress%"
                         else -> "Conectando ao Hugging Face e iniciando download..."
                     }
