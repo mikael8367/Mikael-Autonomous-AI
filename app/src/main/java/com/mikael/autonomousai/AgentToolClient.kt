@@ -658,7 +658,7 @@ internal class AgentToolClient(
         require(branch.length in 1..240 && !branch.startsWith("/") && !branch.endsWith("/") &&
             !branch.contains("..") && !branch.contains("//") && !branch.contains("@{") &&
             branch.split("/").none { it.isBlank() || it.startsWith(".") || it.endsWith(".lock") } &&
-            branch.none { it.isWhitespace() || it in charArrayOf('~', '^', ':', '?', '*', '[', '\\\\') } &&
+            branch.none { it.isWhitespace() || it in charArrayOf('~', '^', ':', '?', '*', '[') } &&
             !branch.endsWith(".")) { "Nome de branch inválido." }
         return branch
     }
