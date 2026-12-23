@@ -40,9 +40,17 @@ class AgentToolProtocolTest {
         val write = AgentToolCall("github_write_file", org.json.JSONObject())
         val issue = AgentToolCall("github_create_issue", org.json.JSONObject())
         val read = AgentToolCall("github_get_file", org.json.JSONObject())
+        val merge = AgentToolCall("github_merge_pull_request", org.json.JSONObject())
+        val delete = AgentToolCall("github_delete_branch", org.json.JSONObject())
+        val dispatch = AgentToolCall("github_dispatch_workflow", org.json.JSONObject())
+        val createRepo = AgentToolCall("github_create_repository", org.json.JSONObject())
 
         assertTrue(AgentToolProtocol.requiresApproval(write))
         assertTrue(AgentToolProtocol.requiresApproval(issue))
+        assertTrue(AgentToolProtocol.requiresApproval(merge))
+        assertTrue(AgentToolProtocol.requiresApproval(delete))
+        assertTrue(AgentToolProtocol.requiresApproval(dispatch))
+        assertTrue(AgentToolProtocol.requiresApproval(createRepo))
         assertEquals(false, AgentToolProtocol.requiresApproval(read))
     }
 }
