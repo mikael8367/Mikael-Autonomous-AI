@@ -34,6 +34,16 @@ internal class AgentToolClient(
             required(call.arguments, "path"),
             call.arguments.optString("branch").takeIf { it.isNotBlank() }
         )
+        "github_list_files" -> listFiles(
+            required(call.arguments, "owner"),
+            required(call.arguments, "repo"),
+            call.arguments.optString("path"),
+            call.arguments.optString("branch").takeIf { it.isNotBlank() }
+        )
+        "github_get_workflow_runs" -> listWorkflowRuns(
+            required(call.arguments, "owner"),
+            required(call.arguments, "repo")
+        )
         else -> throw IllegalArgumentException("Ferramenta de leitura não reconhecida: ${call.name}")
     }
 
@@ -161,6 +171,46 @@ internal class AgentToolClient(
         }
     }
 
+    private fun listFiles(owner: String, repo: String, path: String, branch: String?): String {
+        val safePath = path.takeIf { it.isNotBlank() }?.let { validatePath(it) }
+        val encodedPath = safePath?.split("/")?.joinToString("/") { segment(it) }.orEmpty()
+        val suffix = branch?.let { "?ref=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
+        val pathPart = if (encodedPath.isBlank()) "" else "/$encodedPath"
+        val result = githubRequest("/repos/${segment(owner)}/${segment(repo)}/contents$pathPart$suffix")
+        val entries = when (result) {
+            is JSONArray -> result
+            is JSONObject -> JSONArray().put(result)
+            else -> JSONArray()
+        }
+        return buildString {
+            append("Arquivos em $owner/$repo/")
+            if (safePath != null) append(safePath).append("/")
+            append(" (").append(branch ?: "branch padrão").append("):").append("\n")
+            for (i in 0 until minOf(entries.length(), 100)) {
+                val item = entries.optJSONObject(i) ?: continue
+                append("- ").append(item.optString("type"))
+                    .append(" ").append(item.optString("path"))
+                    .append(" | ").append(item.optString("html_url")).append("\n")
+            }
+        }.take(7000)
+    }
+
+    private fun listWorkflowRuns(owner: String, repo: String): String {
+        val json = githubRequest("/repos/${segment(owner)}/${segment(repo)}/actions/runs?per_page=10") as JSONObject
+        val runs = json.optJSONArray("workflow_runs") ?: JSONArray()
+        return buildString {
+            append("Últimas execuções do GitHub Actions em $owner/$repo:").append("\n")
+            for (i in 0 until minOf(runs.length(), 10)) {
+                val run = runs.optJSONObject(i) ?: continue
+                append("- #").append(run.optInt("run_number"))
+                    .append(" ").append(run.optString("name"))
+                    .append(" | status: ").append(run.optString("status"))
+                    .append(" | conclusão: ").append(run.optString("conclusion"))
+                    .append(" | branch: ").append(run.optString("head_branch"))
+                    .append(" | ").append(run.optString("html_url")).append("\n")
+            }
+        }
+    }
     private fun getFile(owner: String, repo: String, path: String, branch: String?): String {
         val safePath = validatePath(path)
         val suffix = branch?.let { "?ref=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
