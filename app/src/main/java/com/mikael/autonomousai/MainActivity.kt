@@ -51,7 +51,7 @@ class MainActivity : Activity() {
         }, matchWrap())
 
         root.addView(TextView(this).apply {
-            text = "Seu agente,\\nsuas tarefas."
+            text = "Seu agente,\nsuas tarefas."
             textSize = 30f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
