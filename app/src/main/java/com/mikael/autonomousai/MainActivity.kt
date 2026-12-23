@@ -627,7 +627,7 @@ class MainActivity : Activity() {
             }
 
             assistantMessage.text = when {
-                call.name == "search_web" -> "Pesquisando na Internet..."
+                call.name == "search_web" -> "Aguardando aprovação da pesquisa web..."
                 call.name.startsWith("github_") -> "Consultando o GitHub..."
                 else -> "Preparando ferramenta..."
             }
@@ -636,11 +636,21 @@ class MainActivity : Activity() {
 
             val toolResult = try {
                 if (AgentToolProtocol.requiresApproval(call)) {
+                    val reviewedWebSearchQuery = if (call.name == "search_web") {
+                        AgentToolProtocol.normalizedWebSearchQuery(call.arguments.optString("query"))
+                    } else null
                     val preview = withContext(Dispatchers.IO) { agentToolClient.writePreview(call) }
-                    if (confirmAgentToolCall(call.name, preview)) {
-                        withContext(Dispatchers.IO) { agentToolClient.executeApprovedWrite(call) }
+                    val reviewFiles = if (call.name == "github_write_file" || call.name == "github_write_files") {
+                        withContext(Dispatchers.IO) { AgentToolProtocol.reviewFiles(call) }
+                    } else null
+                    if (confirmAgentToolCall(call.name, preview, reviewFiles)) {
+                        withContext(Dispatchers.IO) {
+                            if (call.name == "search_web") {
+                                agentToolClient.executeRead(call, reviewedWebSearchQuery)
+                            } else agentToolClient.executeApprovedWrite(call)
+                        }
                     } else {
-                        "O usuário recusou ou cancelou esta alteração. Nenhuma escrita foi realizada."
+                        "O usuário recusou ou cancelou a ação. Nenhum dado foi enviado e nenhuma alteração foi realizada."
                     }
                 } else {
                     withContext(Dispatchers.IO) { agentToolClient.executeRead(call) }
@@ -673,13 +683,19 @@ class MainActivity : Activity() {
         } else response
     }
 
-    private suspend fun confirmAgentToolCall(toolName: String, preview: String): Boolean =
-        suspendCancellableCoroutine { continuation ->
+    private suspend fun confirmAgentToolCall(
+        toolName: String,
+        preview: String,
+        reviewFiles: List<AgentToolReviewFile>? = null
+    ): Boolean {
+        if (reviewFiles != null) return confirmFileReview(toolName, preview, reviewFiles)
+        return suspendCancellableCoroutine { continuation ->
             if (isFinishing || isDestroyed) {
                 continuation.resume(false)
                 return@suspendCancellableCoroutine
             }
             val actionLabel = when (toolName) {
+                "search_web" -> "pesquisar na web usando a Exa"
                 "github_write_file" -> "gravar/atualizar arquivo"
                 "github_write_files" -> "criar commit com vários arquivos"
                 "github_create_issue" -> "criar issue"
@@ -699,7 +715,11 @@ class MainActivity : Activity() {
                 .setTitle("A IA quer $actionLabel")
                 .setMessage(
                     preview + System.lineSeparator() + System.lineSeparator() +
-                        "Esta operação será enviada ao GitHub somente depois da sua aprovação. Confira os detalhes antes de continuar."
+                        if (toolName == "search_web") {
+                            "A consulta será enviada à Exa somente após sua aprovação. Sem aprovação, nada será enviado."
+                        } else {
+                            "Esta operação será enviada ao GitHub somente depois da sua aprovação. Confira os detalhes antes de continuar."
+                        }
                 )
                 .setCancelable(false)
                 .setNegativeButton("Cancelar") { _, _ ->
@@ -712,6 +732,157 @@ class MainActivity : Activity() {
             continuation.invokeOnCancellation { dialog.dismiss() }
             dialog.show()
         }
+    }
+
+    private suspend fun confirmFileReview(
+        toolName: String,
+        summary: String,
+        files: List<AgentToolReviewFile>
+    ): Boolean = suspendCancellableCoroutine { continuation ->
+        if (isFinishing || isDestroyed || files.isEmpty()) {
+            continuation.resume(false)
+            return@suspendCancellableCoroutine
+        }
+        val pageVisited = BooleanArray(files.size)
+        var current = 0
+        var laidOutPage = -1
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(4))
+        }
+        val summaryView = TextView(this).apply {
+            text = AgentToolProtocol.renderReviewText(summary) +
+                "\n\nControles e caracteres invisíveis são marcados como ⟦TIPO U+XXXX⟧ apenas nesta visualização; o valor original, sem alterações, é o que seria enviado. " +
+                "Espaços comuns e quebras de linha são preservados. Revise cada arquivo por inteiro rolando até o final; um arquivo é exibido por vez."
+            textSize = 14f
+            setTextColor(textPrimary)
+            contentDescription = text.toString()
+        }
+        root.addView(summaryView, LinearLayout.LayoutParams(-1, -2))
+        val pageLabel = TextView(this).apply {
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(textPrimary)
+            setPadding(0, dp(10), 0, dp(6))
+        }
+        root.addView(pageLabel, LinearLayout.LayoutParams(-1, -2))
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            setBackgroundColor(surface)
+        }
+        val fileContent = TextView(this).apply {
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(textPrimary)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setTextIsSelectable(true)
+            setTextDirection(android.view.View.TEXT_DIRECTION_FIRST_STRONG_LTR)
+        }
+        scroll.addView(fileContent, ScrollView.LayoutParams(-1, -2))
+        val availableHeightDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density).toInt()
+        // Leave room for the summary, filename, progress, navigation, dialog title, and actions.
+        // A short phone viewport must not hide the file-navigation or approval controls.
+        val scrollHeight = dp(minOf(400, maxOf(160, availableHeightDp * 40 / 100)))
+        root.addView(scroll, LinearLayout.LayoutParams(-1, scrollHeight))
+        val reviewStatus = TextView(this).apply {
+            textSize = 12f
+            setTextColor(textSecondary)
+            setPadding(0, dp(6), 0, dp(2))
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        root.addView(reviewStatus, LinearLayout.LayoutParams(-1, -2))
+
+        lateinit var dialog: AlertDialog
+        fun updateStatus() {
+            val reviewed = pageVisited.count { it }
+            reviewStatus.text = "Arquivos integralmente percorridos: $reviewed/${files.size}. Role cada página até o final para habilitar aprovação."
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = reviewed == files.size
+        }
+        fun displayPage(index: Int) {
+            current = index
+            val file = files[index]
+            pageLabel.text = "Arquivo ${index + 1}/${files.size}: ${AgentToolProtocol.renderReviewText(file.path)}"
+            laidOutPage = -1
+            val visibleContent = AgentToolProtocol.renderReviewText(file.content)
+            fileContent.text = visibleContent
+            scroll.scrollTo(0, 0)
+            fileContent.post {
+                // Wait for a real layout pass before using canScrollVertically; otherwise the
+                // previous page's height can make a long new page appear fully reviewed.
+                val observer = fileContent.viewTreeObserver
+                if (observer.isAlive) {
+                    observer.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                        override fun onPreDraw(): Boolean {
+                            if (observer.isAlive) observer.removeOnPreDrawListener(this)
+                            if (current == index && fileContent.text.length == visibleContent.length && fileContent.height > 0) {
+                                laidOutPage = index
+                                if (!scroll.canScrollVertically(1)) pageVisited[index] = true
+                            }
+                            updateStatus()
+                            return true
+                        }
+                    })
+                    scroll.requestLayout()
+                }
+            }
+            updateStatus()
+        }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ ->
+            if (laidOutPage == current && !scroll.canScrollVertically(1)) pageVisited[current] = true
+            updateStatus()
+        }
+        val navigation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val previous = TextView(this).apply {
+            text = "‹ Anterior"
+            textSize = 14f
+            setTextColor(accent)
+            gravity = Gravity.CENTER
+            contentDescription = "Arquivo anterior"
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            setOnClickListener { if (current > 0) displayPage(current - 1) }
+        }
+        val next = TextView(this).apply {
+            text = "Próximo ›"
+            textSize = 14f
+            setTextColor(accent)
+            gravity = Gravity.CENTER
+            contentDescription = "Próximo arquivo"
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            setOnClickListener { if (current < files.lastIndex) displayPage(current + 1) }
+        }
+        navigation.addView(previous, LinearLayout.LayoutParams(0, -2, 1f))
+        navigation.addView(next, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(navigation, LinearLayout.LayoutParams(-1, -2))
+        val actionLabel = if (toolName == "github_write_files") "Aprovar commit" else "Aprovar gravação"
+        dialog = AlertDialog.Builder(this)
+            .setTitle("Revisão integral antes de aprovar")
+            .setView(root)
+            .setCancelable(false)
+            .setNegativeButton("Cancelar") { _, _ -> if (continuation.isActive) continuation.resume(false) }
+            .setPositiveButton(actionLabel, null)
+            .create()
+        continuation.invokeOnCancellation { dialog.dismiss() }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (pageVisited.all { it } && continuation.isActive) {
+                    continuation.resume(true)
+                    dialog.dismiss()
+                }
+            }
+            updateStatus()
+        }
+        displayPage(0)
+        dialog.show()
+        // AlertDialog enables buttons on show; apply the fail-closed state again after it is visible.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+        root.post { updateStatus() }
+    }
 
     private fun showConversationHistory() {
         val entries = conversations.sortedByDescending { it.updatedAt }

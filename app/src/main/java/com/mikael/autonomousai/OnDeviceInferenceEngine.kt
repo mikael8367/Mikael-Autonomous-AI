@@ -228,6 +228,19 @@ internal class OnDeviceInferenceEngine(context: Context) {
                 }
             }
 
+            // dirs-sys 0.5.0 reads HOME first on Android, but its Android fallback
+            // returns None instead of consulting getpwuid_r. hf-hub 0.4.3's
+            // Cache::default() therefore panics if HOME is absent/empty. Set a
+            // writable, app-private HOME before Onde initializes native code.
+            // Keep an existing HOME only when it is already a writable directory
+            // inside this app's private data directory; otherwise use filesDir.
+            val nativeHome = NativeHomeDirectory.select(
+                existingHome = Os.getenv("HOME"),
+                filesDir = dataDir,
+                appDataDir = context.dataDir
+            )
+            Os.setenv("HOME", nativeHome.absolutePath, true)
+
             Os.setenv("HF_HOME", modelsDir.absolutePath, true)
             Os.setenv("HF_HUB_CACHE", hubDir.absolutePath, true)
             Os.setenv("HUGGINGFACE_HUB_CACHE", hubDir.absolutePath, true)

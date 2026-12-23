@@ -25,8 +25,12 @@ internal class AgentToolClient(
             .writeTimeout(25, TimeUnit.SECONDS)
             .build()
     }
-    fun executeRead(call: AgentToolCall): String = when (call.name) {
-        "search_web" -> searchWeb(required(call.arguments, "query"))
+    fun executeRead(call: AgentToolCall, approvedWebSearchQuery: String? = null): String = when (call.name) {
+        "search_web" -> searchWeb(
+            AgentToolProtocol.requireMatchingApprovedWebQuery(
+                call.arguments.optString("query"), approvedWebSearchQuery
+            )
+        )
         "github_list_repositories" -> listRepositories()
         "github_search_repositories" -> searchRepositories(required(call.arguments, "query"))
         "github_get_repository" -> getRepository(
@@ -93,35 +97,29 @@ internal class AgentToolClient(
 
     fun writePreview(call: AgentToolCall): String {
         return when (call.name) {
+            "search_web" -> AgentToolProtocol.webSearchApprovalText(call.arguments.optString("query"))
             "github_write_file" -> {
                 val owner = required(call.arguments, "owner")
                 val repo = required(call.arguments, "repo")
-                val path = validatePath(required(call.arguments, "path"))
-                val branch = call.arguments.optString("branch").ifBlank { "(branch padrão do repositório)" }
-                val message = required(call.arguments, "message")
-                val content = required(call.arguments, "content")
-                "Repositório: $owner/$repo\nArquivo: $path\nBranch: $branch\nCommit: $message\n\nPrévia:\n${content.take(1800)}${if (content.length > 1800) "\n… conteúdo truncado na prévia" else ""}"
+                val file = AgentToolProtocol.reviewFiles(call).single()
+                val branch = call.arguments.optString("branch").trim().takeIf { it.isNotBlank() }
+                    ?.let { AgentToolProtocol.normalizedBranchName(it) }
+                    ?: "(branch padrão do repositório)"
+                val message = AgentToolProtocol.normalizedCommitMessage(required(call.arguments, "message"))
+                "Repositório: $owner/$repo\nArquivo: ${file.path}\nBranch: $branch\nCommit: $message\nConteúdo integral será exibido na tela de revisão."
             }
             "github_write_files" -> {
-                val files = call.arguments.optJSONArray("files") ?: JSONArray()
-                val paths = (0 until minOf(files.length(), 10)).mapNotNull { files.optJSONObject(it)?.optString("path") }
-                "Criar um commit com " + files.length() + " arquivo(s) em " +
-                    required(call.arguments, "owner") + "/" + required(call.arguments, "repo") +
-                    " na branch " + required(call.arguments, "branch") + ".\nMensagem: " +
-                    required(call.arguments, "message") + "\nArquivos: " + paths.joinToString(", ")
+                val plan = AgentToolProtocol.prepareBatchReview(call)
+                "Criar um commit com ${plan.files.size} arquivo(s) em ${plan.owner}/${plan.repo} na branch ${plan.branch}.\n" +
+                    "Mensagem: ${plan.message}\nArquivos (conteúdo integral será revisado um por vez):\n" +
+                    plan.files.joinToString("\n") { it.path }
             }
-            "github_create_issue" -> {
-                val owner = required(call.arguments, "owner")
-                val repo = required(call.arguments, "repo")
-                val title = required(call.arguments, "title")
-                val body = call.arguments.optString("body")
-                "Repositório: $owner/$repo\nNova issue: $title\n\n${body.take(1200)}"
-            }
+            "github_create_issue" -> AgentToolProtocol.issueApprovalText(call)
             "github_create_repository" -> "Criar repositório na conta conectada:\nNome: ${required(call.arguments, "name")}\nDescrição: ${call.arguments.optString("description")}\nPrivado: ${call.arguments.optBoolean("private", false)}"
             "github_create_branch" -> "Criar branch em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}:\nNome: ${required(call.arguments, "branch")}\nBase: ${required(call.arguments, "from_branch")}"
-            "github_create_pull_request" -> "Abrir pull request em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}:\nTítulo: ${required(call.arguments, "title")}\nOrigem: ${required(call.arguments, "head")} → destino: ${required(call.arguments, "base")}\nDescrição: ${call.arguments.optString("body").take(1000)}"
+            "github_create_pull_request" -> AgentToolProtocol.pullRequestApprovalText(call)
             "github_merge_pull_request" -> "Mesclar PR #${required(call.arguments, "pull_number")} em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}. Método: ${call.arguments.optString("merge_method", "squash")}. Esta ação integra alterações à branch de destino."
-            "github_comment_issue" -> "Comentar na issue/PR #${required(call.arguments, "issue_number")} em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}:\n${required(call.arguments, "body").take(1400)}"
+            "github_comment_issue" -> AgentToolProtocol.commentApprovalText(call)
             "github_dispatch_workflow" -> "Disparar workflow ${required(call.arguments, "workflow_id")} em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")} na branch ${required(call.arguments, "ref")}. Inputs: ${call.arguments.optJSONObject("inputs") ?: JSONObject()}"
             "github_rerun_workflow" -> "Reexecutar execução Actions #${required(call.arguments, "run_id")} em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}."
             "github_cancel_workflow" -> "Cancelar execução Actions #${required(call.arguments, "run_id")} em ${required(call.arguments, "owner")}/${required(call.arguments, "repo")}."
@@ -132,14 +130,10 @@ internal class AgentToolClient(
     }
 
     private fun searchWeb(query: String): String {
+        val payload = AgentToolProtocol.webSearchPayload(query)
+        val exactQuerySent = payload.getString("query")
         val key = exaApiKeyStore.read()?.takeIf { it.isNotBlank() }
             ?: return "Pesquisa web indisponível: salve uma chave da Exa em Configurações. A chave não é enviada ao modelo."
-        val payload = JSONObject()
-            .put("query", query.take(1000))
-            .put("type", "auto")
-            .put("numResults", 5)
-            .put("contents", JSONObject().put("highlights", true))
-            .put("objective", "Encontrar fontes úteis para responder à solicitação do usuário com informações verificáveis.")
         val response = requestJson(
             url = "https://api.exa.ai/search",
             method = "POST",
@@ -149,7 +143,7 @@ internal class AgentToolClient(
         val results = response.optJSONArray("results") ?: JSONArray()
         if (results.length() == 0) return "A pesquisa não retornou resultados."
         return buildString {
-            append("Resultados da pesquisa Exa para: ").append(query).append("\n")
+            append("Resultados da pesquisa Exa para: ").append(exactQuerySent).append("\n")
             for (i in 0 until minOf(results.length(), 5)) {
                 val item = results.optJSONObject(i) ?: continue
                 append("\n[").append(i + 1).append("] ")
@@ -350,21 +344,78 @@ internal class AgentToolClient(
         }.take(MAX_TOOL_OUTPUT_CHARS)
     }
 
-    private fun writeFiles(args: JSONObject): String {
-        val owner = required(args, "owner")
-        val repo = required(args, "repo")
-        val branch = required(args, "branch")
-        require(branch.length <= 240 && !branch.startsWith("/") && !branch.endsWith("/") &&
-            !branch.contains("..") && !branch.contains("//") &&
-            branch.split("/").none { it.isBlank() || it.startsWith(".") || it.endsWith(".lock") } &&
-            branch.none { it.isWhitespace() || it in charArrayOf('~', '^', ':', '?', '*', '[', '\\') }) {
-            "Nome de branch inválido."
+    private data class ExistingGitTreeEntry(val mode: String, val type: String, val sha: String)
+
+    /** Resolves existing file modes and rejects implicit directory/file replacement. */
+    private fun resolveBatchFileModes(
+        repoApiPath: String,
+        rootTreeSha: String,
+        files: List<AgentToolReviewFile>
+    ): Map<String, String> {
+        val childrenByTreeSha = mutableMapOf<String, Map<String, ExistingGitTreeEntry>>()
+
+        fun children(treeSha: String): Map<String, ExistingGitTreeEntry> =
+            childrenByTreeSha.getOrPut(treeSha) {
+                val tree = githubRequest("$repoApiPath/git/trees/$treeSha") as JSONObject
+                require(!tree.optBoolean("truncated", false)) {
+                    "A árvore Git foi truncada; a gravação em lote foi bloqueada por segurança."
+                }
+                val entries = tree.optJSONArray("tree")
+                    ?: throw IllegalStateException("GitHub não retornou os arquivos da árvore Git.")
+                val byName = mutableMapOf<String, ExistingGitTreeEntry>()
+                for (index in 0 until entries.length()) {
+                    val item = entries.optJSONObject(index)
+                        ?: throw IllegalStateException("Entrada inválida na árvore Git.")
+                    val name = item.optString("path").takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException("GitHub retornou um caminho vazio na árvore Git.")
+                    val type = item.optString("type").takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException("GitHub omitiu o tipo de uma entrada Git.")
+                    val mode = item.optString("mode").takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException("GitHub omitiu o modo de uma entrada Git.")
+                    val sha = item.optString("sha").takeIf { it.matches(Regex("[0-9a-fA-F]{40}")) }
+                        ?: throw IllegalStateException("GitHub retornou SHA inválido na árvore Git.")
+                    require(byName.put(name, ExistingGitTreeEntry(mode, type, sha)) == null) {
+                        "GitHub retornou nomes duplicados na árvore Git."
+                    }
+                }
+                byName
+            }
+
+        val result = mutableMapOf<String, String>()
+        for (file in files) {
+            var treeSha = rootTreeSha
+            var mode: String? = null
+            val segments = file.path.split("/")
+            for (index in segments.indices) {
+                val entry = children(treeSha)[segments[index]] ?: break
+                if (index < segments.lastIndex) {
+                    require(entry.type == "tree") {
+                        "O caminho '${file.path}' atravessa um arquivo ou submódulo existente; nenhuma alteração foi enviada."
+                    }
+                    treeSha = entry.sha
+                } else {
+                    require(entry.type == "blob") {
+                        "O caminho '${file.path}' já é um diretório ou submódulo; nada foi removido."
+                    }
+                    require(entry.mode == "100644" || entry.mode == "100755") {
+                        "O modo especial do arquivo '${file.path}' não pode ser preservado com segurança."
+                    }
+                    mode = entry.mode
+                }
+            }
+            result[file.path] = mode ?: "100644"
         }
-        val message = required(args, "message").take(180)
-        val files = args.optJSONArray("files") ?: throw IllegalArgumentException("Informe a lista files.")
-        require(files.length() in 1..10) { "Envie de 1 a 10 arquivos por commit." }
-        val seen = mutableSetOf<String>()
-        var totalBytes = 0
+        return result
+    }
+
+    private fun writeFiles(args: JSONObject): String {
+        // Validate and normalize the entire approved payload before the first network call.
+        val plan = AgentToolProtocol.prepareBatchReview(AgentToolCall("github_write_files", args))
+        val owner = plan.owner
+        val repo = plan.repo
+        val branch = plan.branch
+        val message = plan.message
+        val files = plan.files
         val treeEntries = JSONArray()
         val api = "https://api.github.com/repos/" + segment(owner) + "/" + segment(repo)
         val branchPath = branch.split("/").joinToString("/") { segment(it) }
@@ -374,14 +425,13 @@ internal class AgentToolClient(
         val baseCommit = githubRequest("/repos/" + segment(owner) + "/" + segment(repo) + "/git/commits/" + baseSha) as JSONObject
         val baseTree = baseCommit.optJSONObject("tree")?.optString("sha").orEmpty()
         require(baseTree.matches(Regex("[0-9a-fA-F]{40}"))) { "Árvore Git base inválida." }
+        val fileModes = resolveBatchFileModes(
+            "/repos/${segment(owner)}/${segment(repo)}", baseTree, files
+        )
 
-        for (index in 0 until files.length()) {
-            val item = files.optJSONObject(index) ?: throw IllegalArgumentException("Item " + index + " não é um objeto.")
-            val path = validatePath(required(item, "path"))
-            require(seen.add(path)) { "O caminho '" + path + "' foi informado mais de uma vez." }
-            val content = item.optString("content")
-            totalBytes += content.toByteArray(Charsets.UTF_8).size
-            require(totalBytes <= MAX_BATCH_BYTES) { "O conjunto ultrapassa 1,5 MB. Divida em commits menores." }
+        for (file in files) {
+            val path = file.path
+            val content = file.content
             val blob = requestJson(
                 api + "/git/blobs",
                 "POST", token = githubToken(),
@@ -389,7 +439,7 @@ internal class AgentToolClient(
             )
             val blobSha = blob.optString("sha")
             require(blobSha.matches(Regex("[0-9a-fA-F]{40}"))) { "GitHub não retornou SHA válido para " + path + "." }
-            treeEntries.put(JSONObject().put("path", path).put("mode", "100644").put("type", "blob").put("sha", blobSha))
+            treeEntries.put(AgentToolProtocol.gitTreeEntryPayload(path, fileModes[path], blobSha))
         }
 
         val tree = requestJson(
@@ -411,21 +461,19 @@ internal class AgentToolClient(
             "PATCH", token = githubToken(),
             body = JSONObject().put("sha", commitSha).put("force", false)
         )
-        return "Commit criado com " + files.length() + " arquivo(s) em " + owner + "/" + repo +
+        return "Commit criado com " + files.size + " arquivo(s) em " + owner + "/" + repo +
             " na branch " + branch + ". SHA: " + commitSha + ". Atualização sem force push."
     }
 
     private fun writeFile(args: JSONObject): String {
         val owner = required(args, "owner")
         val repo = required(args, "repo")
-        val path = validatePath(required(args, "path"))
-        val content = args.optString("content").takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException("Campo obrigatório ausente: content")
-        val message = required(args, "message").take(180)
-        val branch = args.optString("branch").takeIf { it.isNotBlank() }
-        require(content.toByteArray(Charsets.UTF_8).size <= MAX_FILE_BYTES) {
-            "Arquivo acima de 800 KB. Divida a implementação em arquivos menores."
-        }
+        val reviewedFile = AgentToolProtocol.reviewFiles(AgentToolCall("github_write_file", args)).single()
+        val path = reviewedFile.path
+        val content = reviewedFile.content
+        val message = AgentToolProtocol.normalizedCommitMessage(required(args, "message"))
+        val branch = args.optString("branch").trim().takeIf { it.isNotBlank() }
+            ?.let { AgentToolProtocol.normalizedBranchName(it) }
         val encodedPath = path.split("/").joinToString("/") { segment(it) }
         val basePath = "/repos/${segment(owner)}/${segment(repo)}/contents/$encodedPath"
         val query = branch?.let { "?ref=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
@@ -456,12 +504,11 @@ internal class AgentToolClient(
     }
 
     private fun createIssue(args: JSONObject): String {
-        val owner = required(args, "owner")
-        val repo = required(args, "repo")
-        val title = required(args, "title").take(200)
-        val payload = JSONObject()
-            .put("title", title)
-            .put("body", args.optString("body").take(6000))
+        val call = AgentToolCall("github_create_issue", args)
+        val review = AgentToolProtocol.issueReview(call)
+        val owner = review.owner
+        val repo = review.repo
+        val payload = AgentToolProtocol.issuePayload(call)
         val result = requestJson(
             "https://api.github.com/repos/${segment(owner)}/${segment(repo)}/issues",
             "POST",
@@ -495,11 +542,11 @@ internal class AgentToolClient(
     }
 
     private fun createPullRequest(args: JSONObject): String {
-        val owner=required(args,"owner"); val repo=required(args,"repo")
-        val payload=JSONObject().put("title",required(args,"title").take(250))
-            .put("head",required(args,"head")).put("base",required(args,"base"))
-            .put("body",args.optString("body").take(6000))
-            .put("draft",args.optBoolean("draft",false))
+        val call = AgentToolCall("github_create_pull_request", args)
+        val review = AgentToolProtocol.pullRequestReview(call)
+        val owner = review.owner
+        val repo = review.repo
+        val payload = AgentToolProtocol.pullRequestPayload(call)
         val result=requestJson("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/pulls","POST",token=githubToken(),body=payload)
         return "Pull request criado: #${result.optInt("number")} ${result.optString("html_url")}"
     }
@@ -515,9 +562,12 @@ internal class AgentToolClient(
     }
 
     private fun commentIssue(args: JSONObject): String {
-        val owner=required(args,"owner"); val repo=required(args,"repo")
-        val number=required(args,"issue_number"); require(number.matches(Regex("[0-9]{1,10}"))) { "Número de issue/PR inválido." }
-        val payload=JSONObject().put("body",required(args,"body").take(6000))
+        val call = AgentToolCall("github_comment_issue", args)
+        val review = AgentToolProtocol.commentReview(call)
+        val owner = review.owner
+        val repo = review.repo
+        val number = review.issueNumber
+        val payload = AgentToolProtocol.commentPayload(call)
         val result=requestJson("https://api.github.com/repos/${segment(owner)}/${segment(repo)}/issues/$number/comments","POST",token=githubToken(),body=payload)
         return "Comentário publicado: ${result.optString("html_url")}"
     }
@@ -654,20 +704,10 @@ internal class AgentToolClient(
         args.optString(key).trim().takeIf { it.isNotBlank() && it != "null" }
             ?: throw IllegalArgumentException("Campo obrigatório ausente: $key")
 
-    private fun validateBranchName(branch: String): String {
-        require(branch.length in 1..240 && !branch.startsWith("/") && !branch.endsWith("/") &&
-            !branch.contains("..") && !branch.contains("//") && !branch.contains("@{") &&
-            branch.split("/").none { it.isBlank() || it.startsWith(".") || it.endsWith(".lock") } &&
-            branch.none { it.isWhitespace() || it in charArrayOf('~', '^', ':', '?', '*', '[') } &&
-            !branch.endsWith(".")) { "Nome de branch inválido." }
-        return branch
-    }
+    private fun validateBranchName(branch: String): String =
+        AgentToolProtocol.normalizedBranchName(branch)
 
-    private fun validatePath(path: String): String {
-        require(path.isNotBlank() && path.length <= 240 && !path.startsWith("/")) { "Caminho de arquivo inválido." }
-        require(path.split("/").none { it == ".." || it.isBlank() }) { "Caminho de arquivo inválido." }
-        return path
-    }
+    private fun validatePath(path: String): String = AgentToolProtocol.normalizedFilePath(path)
 
     private fun segment(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
