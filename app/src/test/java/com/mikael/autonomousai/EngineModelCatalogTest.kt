@@ -18,6 +18,7 @@ class EngineModelCatalogTest {
             assertTrue(model.id.isNotBlank())
             assertTrue(model.name.isNotBlank())
             assertTrue(model.repositoryId.contains("/"))
+            assertTrue(model.tokenizerRepositoryId.contains("/"))
             assertTrue(model.weightFileName.endsWith(".gguf"))
             assertTrue(model.downloadBytes > 0L)
             assertTrue(model.minimumFreeBytes >= model.downloadBytes)
