@@ -544,6 +544,9 @@ class MainActivity : Activity() {
 
         if (content.isBlank()) return
 
+        // Promote the process before long model loading/inference so Android
+        // is less likely to kill the request when the user switches apps.
+        startForegroundService(Intent(this, AiInferenceService::class.java))
         activityScope.launch {
             val progressMonitor = if (needsLoad && !cached) launch {
                 while (isActive && engineLoadingModelId == selectedModel.id) {
@@ -593,6 +596,7 @@ class MainActivity : Activity() {
                 assistantMessage.text = "Não consegui gerar uma resposta local. ${error.message ?: "Verifique o espaço livre e tente novamente."}"
             } finally {
                 progressMonitor?.cancel()
+                stopService(Intent(this@MainActivity, AiInferenceService::class.java))
                 aiRequestRunning = false
                 engineLoading = false
                 engineLoadingModelId = null
