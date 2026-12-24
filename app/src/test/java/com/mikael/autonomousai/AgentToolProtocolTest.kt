@@ -34,14 +34,14 @@ class AgentToolProtocolTest {
         val webPrompt = AgentToolProtocol.promptForModel("Pesquise na internet modelos GGUF leves.")
         assertTrue(webPrompt.contains("<tool_call>"))
         assertTrue(webPrompt.contains("search_web"))
-        assertTrue(webPrompt.contains("Solicitação do usuário:\\nPesquise na internet modelos GGUF leves."))
+        assertTrue(webPrompt.contains("Solicitação do usuário:\nPesquise na internet modelos GGUF leves."))
     }
 
     @Test
     fun duplicateAdjacentParagraphsAreRemovedWithoutChangingUniqueText() {
-        val input = "Primeiro parágrafo.\\n\\nPrimeiro parágrafo.\\n\\nSegundo parágrafo."
+        val input = "Primeiro parágrafo.\n\nPrimeiro parágrafo.\n\nSegundo parágrafo."
         assertEquals(
-            "Primeiro parágrafo.\\n\\nSegundo parágrafo.",
+            "Primeiro parágrafo.\n\nSegundo parágrafo.",
             AgentToolProtocol.cleanAssistantResponse(input)
         )
     }
