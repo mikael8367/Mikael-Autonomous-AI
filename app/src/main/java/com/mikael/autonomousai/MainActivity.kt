@@ -616,14 +616,17 @@ class MainActivity : Activity() {
         AgentToolProtocol.greetingResponse(prompt)?.let { return it }
 
         val toolsEnabled = AgentToolProtocol.requiresTools(prompt)
-        val previous = conversation.messages.dropLast(2).takeLast(12)
-            .map { it.role to it.text.takeLast(1500) }
+        // Keep only a small rolling context. The native engine is reset for
+        // each new user turn, so old turns cannot accumulate indefinitely.
+        val previous = conversation.messages.dropLast(2).takeLast(6)
+            .map { it.role to it.text.takeLast(600) }
         var response = withContext(Dispatchers.IO) {
             localEngine.chat(
                 conversation.id,
                 AgentToolProtocol.promptForModel(prompt),
                 previous,
-                modelId
+                modelId,
+                resetHistory = true
             )
         }
 
