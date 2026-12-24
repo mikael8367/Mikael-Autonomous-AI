@@ -8,6 +8,50 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentToolProtocolTest {
+
+    @Test
+    fun simpleGreetingsStayInNormalConversationMode() {
+        listOf("oi", "Oi!", "olá", "Bom dia", "boa tarde", "boa noite", "E aí?").forEach { greeting ->
+            assertTrue("Greeting should be recognized: $greeting", AgentToolProtocol.isGreeting(greeting))
+            assertEquals("Olá! Como posso ajudar?", AgentToolProtocol.greetingResponse(greeting))
+            assertFalse("Greeting must not enable tools: $greeting", AgentToolProtocol.requiresTools(greeting))
+        }
+    }
+
+    @Test
+    fun ordinaryQuestionsDoNotReceiveToolSchemas() {
+        val prompt = "Explique o que é Kotlin de forma simples."
+        assertFalse(AgentToolProtocol.requiresTools(prompt))
+        assertEquals(prompt, AgentToolProtocol.promptForModel(prompt))
+    }
+
+    @Test
+    fun explicitGithubAndWebTasksReceiveOnDemandToolInstructions() {
+        val githubPrompt = AgentToolProtocol.promptForModel("Analise o repositório mikael8367/Mikael-Autonomous-AI no GitHub.")
+        assertTrue(githubPrompt.contains("<tool_call>"))
+        assertTrue(githubPrompt.contains("github_get_repository"))
+
+        val webPrompt = AgentToolProtocol.promptForModel("Pesquise na internet modelos GGUF leves.")
+        assertTrue(webPrompt.contains("<tool_call>"))
+        assertTrue(webPrompt.contains("search_web"))
+        assertTrue(webPrompt.contains("Solicitação do usuário:\\nPesquise na internet modelos GGUF leves."))
+    }
+
+    @Test
+    fun duplicateAdjacentParagraphsAreRemovedWithoutChangingUniqueText() {
+        val input = "Primeiro parágrafo.\\n\\nPrimeiro parágrafo.\\n\\nSegundo parágrafo."
+        assertEquals(
+            "Primeiro parágrafo.\\n\\nSegundo parágrafo.",
+            AgentToolProtocol.cleanAssistantResponse(input)
+        )
+    }
+
+    @Test
+    fun internalToolManualLeakIsDetected() {
+        assertTrue(AgentToolProtocol.containsInternalToolLeak("Para ver as ferramentas, use github_list_files."))
+        assertTrue(AgentToolProtocol.containsInternalToolLeak("<tool_call>{}"))
+        assertFalse(AgentToolProtocol.containsInternalToolLeak("Olá! Como posso ajudar?"))
+    }
     @Test
     fun parsesToolCallWithNestedJsonAndEscapedText() {
         val parsed = AgentToolProtocol.parse(
