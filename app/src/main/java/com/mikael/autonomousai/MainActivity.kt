@@ -405,7 +405,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         if (message.role == ROLE_ASSISTANT) {
-            row.addView(label("Interface local • resposta automática desativada", 10f, textSecondary)
+            row.addView(label("Modelo local • resposta gerada no dispositivo", 10f, textSecondary)
                 .apply { setPadding(dp(2), dp(5), 0, 0) }, matchWrap())
         }
         return row
@@ -611,17 +611,40 @@ class MainActivity : Activity() {
         prompt: String,
         modelId: String
     ): String {
+        // Handle simple greetings deterministically; tiny local models often echo
+        // their tool manual instead of producing a conversational greeting.
+        AgentToolProtocol.greetingResponse(prompt)?.let { return it }
+
+        val toolsEnabled = AgentToolProtocol.requiresTools(prompt)
         val previous = conversation.messages.dropLast(2).takeLast(12)
             .map { it.role to it.text.takeLast(1500) }
         var response = withContext(Dispatchers.IO) {
-            localEngine.chat(conversation.id, prompt, previous, modelId)
+            localEngine.chat(
+                conversation.id,
+                AgentToolProtocol.promptForModel(prompt),
+                previous,
+                modelId
+            )
+        }
+
+        if (!toolsEnabled) {
+            return if (AgentToolProtocol.containsInternalToolLeak(response)) {
+                "Não consegui formular uma resposta adequada. Tente perguntar de outra maneira."
+            } else {
+                AgentToolProtocol.cleanAssistantResponse(response)
+            }
         }
 
         var executedTools = 0
         while (executedTools < MAX_AGENT_TOOL_CALLS) {
-            val call = AgentToolProtocol.parse(response) ?: return if (response.contains("<tool_call", ignoreCase = true)) {
-                "A IA tentou chamar uma ferramenta, mas gerou um pedido inválido. Tente reformular a tarefa ou escolher um modelo local maior."
-            } else response
+            val call = AgentToolProtocol.parse(response) ?: return if (
+                response.contains("<tool_call", ignoreCase = true) ||
+                AgentToolProtocol.containsInternalToolLeak(response)
+            ) {
+                "Não consegui interpretar a solicitação para usar uma ferramenta. Diga qual repositório ou pesquisa deseja realizar."
+            } else {
+                AgentToolProtocol.cleanAssistantResponse(response)
+            }
             if (!settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)) {
                 return "Não executei a ferramenta ${call.name}: o acesso à Internet está desativado em Configurações. Ative a Internet para usar a pesquisa e o GitHub."
             }
@@ -680,7 +703,11 @@ class MainActivity : Activity() {
 
         return if (AgentToolProtocol.parse(response) != null) {
             "Atingi o limite de $MAX_AGENT_TOOL_CALLS chamadas de ferramenta nesta mensagem. Peça para continuar a tarefa em outra mensagem."
-        } else response
+        } else if (AgentToolProtocol.containsInternalToolLeak(response)) {
+            "A tarefa não foi concluída porque o modelo não conseguiu formular a próxima ação corretamente."
+        } else {
+            AgentToolProtocol.cleanAssistantResponse(response)
+        }
     }
 
     private suspend fun confirmAgentToolCall(
