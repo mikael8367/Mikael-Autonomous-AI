@@ -83,7 +83,7 @@ internal object AgentToolProtocol {
     }
 
     fun promptForModel(raw: String): String =
-        if (requiresTools(raw)) toolInstructions + "\\n\\nSolicitação do usuário:\\n" + raw else raw
+        if (requiresTools(raw)) toolInstructions + "\n\nSolicitação do usuário:\n" + raw else raw
 
     fun cleanAssistantResponse(raw: String): String {
         val paragraphs = raw.trim().split(Regex("\\n\\s*\\n+"))
@@ -94,7 +94,7 @@ internal object AgentToolProtocol {
                 unique.add(value)
             }
         }
-        return unique.joinToString("\\n\\n").trim()
+        return unique.joinToString("\n\n").trim()
     }
 
     fun containsInternalToolLeak(raw: String): Boolean =
