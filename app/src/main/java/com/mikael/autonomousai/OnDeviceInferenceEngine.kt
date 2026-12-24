@@ -140,10 +140,8 @@ internal class OnDeviceInferenceEngine(context: Context) {
         val elapsed = engine.loadModel(
             config = model.config(),
             systemPrompt = SYSTEM_PROMPT,
-            // Let Onde choose its platform/model-aware defaults. Qwen 3 uses
-            // extended thinking and needs a larger token budget than the
-            // generic 512-token chat default; passing OndeSampling.default()
-            // here would override that native selection.
+            // Use the SDK's mobile preset: it caps generation at 128 tokens,
+            // avoiding long unbounded responses on low-memory Android devices.
             sampling = OndeSampling.mobile()
         )
         loaded = true
