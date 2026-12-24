@@ -68,6 +68,14 @@ internal object AgentToolProtocol {
     fun greetingResponse(raw: String): String? =
         if (isGreeting(raw)) "Olá! Como posso ajudar?" else null
 
+    fun isRepositoryCountRequest(raw: String): Boolean {
+        val normalized = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .lowercase(java.util.Locale.ROOT)
+        return Regex("\\b(quantos|numero|total)\\b.{0,55}\\b(repositorios|repos)\\b|\\b(repositorios|repos)\\b.{0,55}\\b(quantos|numero|total)\\b")
+            .containsMatchIn(normalized)
+    }
+
     fun requiresTools(raw: String): Boolean {
         val normalized = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
