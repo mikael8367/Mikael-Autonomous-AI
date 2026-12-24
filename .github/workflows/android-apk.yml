@@ -2,6 +2,7 @@ name: Android APK
 # Regression build: separate ordinary chat from GitHub/web tool instructions.
 # Native ARM64 compatibility fix: force the Android-safe Candle NEON fallback.
 # APK build explicitly requested by the user; this comment also triggers the build.
+# [build-apk] Generate the current main-branch debug APK.
 
 on:
   pull_request:
