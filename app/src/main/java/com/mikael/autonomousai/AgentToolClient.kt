@@ -32,6 +32,7 @@ internal class AgentToolClient(
             )
         )
         "github_list_repositories" -> listRepositories()
+        "github_count_repositories" -> countRepositories()
         "github_search_repositories" -> searchRepositories(required(call.arguments, "query"))
         "github_get_repository" -> getRepository(
             required(call.arguments, "owner"),
@@ -164,6 +165,19 @@ internal class AgentToolClient(
                 append("\nCusto reportado pela API: ").append(it.toString().take(200))
             }
         }.take(7000)
+    }
+
+    private fun countRepositories(): String {
+        var page = 1
+        var total = 0
+        while (page <= 100) {
+            val repos = githubRequest("/user/repos?per_page=100&page=$page&sort=updated") as? JSONArray
+                ?: throw IllegalStateException("O GitHub retornou uma lista inválida de repositórios.")
+            total += repos.length()
+            if (repos.length() < 100) break
+            page++
+        }
+        return "Sua conta conectada tem $total repositório(s) no GitHub."
     }
 
     private fun listRepositories(): String {
