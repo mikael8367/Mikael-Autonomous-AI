@@ -255,3 +255,5 @@ jobs:
           }
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
           echo "Published new release $TAG; previous releases and assets were not changed."
+
+# [build-apk] Build the latest main revision after the chat routing fix.
