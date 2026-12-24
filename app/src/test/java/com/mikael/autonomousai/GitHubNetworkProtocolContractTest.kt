@@ -78,8 +78,9 @@ class GitHubNetworkProtocolContractTest {
 
     @Test
     fun documentedToolInventoryHasNoDuplicateNames() {
+        val toolPrompt = AgentToolProtocol.promptForModel("Abra o GitHub e consulte meu repositório")
         val documented = Regex("[a-z]+_[a-z_]+(?=\\()")
-            .findAll(AgentToolProtocol.systemInstructions.substringAfter("Ferramentas:"))
+            .findAll(toolPrompt.substringAfter("Ferramentas de leitura:"))
             .map { it.value }
             .toList()
 
