@@ -619,16 +619,26 @@ class MainActivity : Activity() {
         // their tool manual instead of producing a conversational greeting.
         AgentToolProtocol.greetingResponse(prompt)?.let { return it }
 
+        // Compact local models can copy an earlier assistant answer.
+        // Keep the visible transcript in storage, but start each inference
+        // with an empty native history so an old answer cannot dominate.
+        if (AgentToolProtocol.isRepositoryCountRequest(prompt)) {
+            if (!settingsPreferences.getBoolean(KEY_INTERNET_ENABLED, true)) {
+                return "Ative a Internet em Configurações para consultar a quantidade de repositórios."
+            }
+            return withContext(Dispatchers.IO) {
+                agentToolClient.executeRead(
+                    AgentToolCall("github_count_repositories", JSONObject())
+                )
+            }
+        }
+
         val toolsEnabled = AgentToolProtocol.requiresTools(prompt)
-        // Keep only a small rolling context. The native engine is reset for
-        // each new user turn, so old turns cannot accumulate indefinitely.
-        val previous = conversation.messages.dropLast(2).takeLast(6)
-            .map { it.role to it.text.takeLast(600) }
         var response = withContext(Dispatchers.IO) {
             localEngine.chat(
                 conversation.id,
                 AgentToolProtocol.promptForModel(prompt),
-                previous,
+                emptyList(),
                 modelId,
                 resetHistory = true
             )
