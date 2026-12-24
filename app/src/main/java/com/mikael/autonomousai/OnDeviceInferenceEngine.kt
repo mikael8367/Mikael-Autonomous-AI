@@ -160,13 +160,14 @@ internal class OnDeviceInferenceEngine(context: Context) {
         conversationId: String,
         prompt: String,
         previousMessages: List<Pair<String, String>> = emptyList(),
-        modelId: String = EngineModelCatalog.defaultModel.id
+        modelId: String = EngineModelCatalog.defaultModel.id,
+        resetHistory: Boolean = false
     ): String = mutex.withLock {
         val model = EngineModelCatalog.find(modelId)
             ?: throw IllegalArgumentException("Modelo não encontrado: $modelId")
         ensureModelLoaded(model)
 
-        if (activeConversationId != conversationId) {
+        if (resetHistory || activeConversationId != conversationId) {
             engine.clearHistory()
             previousMessages.forEach { (role, text) ->
                 if (text.isNotBlank()) {
